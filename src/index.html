@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GaiaLabs ROM explorer</title>
+<meta name="description" content="Open your own SNES ROM and fly over it: a zoomable map of every bank, with the names and notes of GaiaLabs. The ROM stays on your device.">
+<link rel="icon" href="favicon.ico" sizes="48x48"><link rel="icon" href="favicon-32x32.png" type="image/png">
+<link rel="stylesheet" href="style.css">
+<link rel="modulepreload" href="main.js">
+</head>
+<body>
+<div id="page" data-state="start">
+<header>
+  <h1><span>GaiaLabs</span> ROM explorer</h1>
+  <p id="game"><b id="title"></b> <span id="badge" class="tag"></span></p>
+  <div id="find"><input id="search" type="search" role="combobox" aria-label="Search the ROM" aria-controls="results" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search names">
+    <ul id="results" role="listbox" aria-label="Regions found" hidden></ul></div>
+  <div id="tools">
+    <input type="file" id="file2" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="button" for="file2">Open a ROM</label>
+    <button type="button" id="hide" aria-pressed="false">Hide details</button>
+    <button type="button" id="full">Full screen</button>
+    <button type="button" id="ask">Keys</button>
+  </div>
+</header>
+<main>
+  <section id="view" aria-label="Map of the ROM">
+    <canvas id="stage" tabindex="0" role="application" aria-label="Map of the ROM. Arrow keys move between regions. The Outline tab has the same regions as a list." aria-describedby="live"></canvas>
+    <div id="card" aria-hidden="true" hidden></div>
+    <div id="controls">
+      <div class="zoom"><button type="button" id="in" aria-label="Zoom in">+</button><button type="button" id="out" aria-label="Zoom out">−</button><button type="button" id="home">Whole ROM</button><span id="zoom" aria-hidden="true"></span></div>
+      <details id="layers"><summary>Colors</summary>
+        <label>Show <select id="layer"><option value="kind">What it holds</option><option value="variety">How varied the bytes are</option></select></label>
+        <ul id="legend"></ul>
+        <label><input type="checkbox" id="patterns"> Add patterns to the colors</label></details>
+    </div>
+    <div id="start">
+      <h2>Look inside your own SNES ROM</h2>
+      <p>Open a ROM and fly over the whole cartridge, from its banks down to single bytes. For games that GaiaLabs has mapped, every part has its name, and many have a note on what they do.</p>
+      <p id="invite"></p>
+      <p class="actions"><input type="file" id="file" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="button main" for="file">Open a ROM</label> <button type="button" id="look">Try the sample behind this</button></p>
+      <p class="fine">Or drop a file anywhere on this page. The ROM stays on your device: nothing of it is uploaded.</p>
+      <p id="message" role="status"></p>
+      <p class="fine">No ROMs are provided here. GaiaLabs is a fan project, not affiliated with the rights holders of the games. <a href="https://github.com/GaiaLabsDev/gaia-games">See which games are mapped</a>.</p>
+    </div>
+    <p id="toast" role="status" hidden></p>
+  </section>
+  <aside id="panel" aria-label="Details" data-height="peek">
+    <button type="button" id="sheet" aria-label="Make the details larger"><i></i></button>
+    <div id="tabs" role="tablist" aria-label="Details"><button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="true">Details</button><button type="button" role="tab" id="tab-tree" aria-controls="tree" aria-selected="false" tabindex="-1">Outline</button></div>
+    <div id="scroll"><div id="details" role="tabpanel" aria-labelledby="tab-details"></div><ul id="tree" role="tree" aria-label="Regions of the ROM" hidden></ul></div>
+  </aside>
+</main>
+<p id="live" aria-live="polite"></p>
+<dialog id="help" aria-labelledby="help-title"><h2 id="help-title">Keys and gestures</h2>
+<dl>
+<div><dt>Drag, wheel or pinch</dt><dd>Move and zoom</dd></div>
+<div><dt>Click or tap</dt><dd>Select a region</dd></div>
+<div><dt>Double-click</dt><dd>Zoom to a region</dd></div>
+<div><dt>Long press</dt><dd>Name and address under your finger</dd></div>
+<div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Previous or next region, while the map has the focus</dd></div>
+<div><dt><kbd>Enter</kbd></dt><dd>Zoom to the selected region</dd></div>
+<div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Zoom out or in</dd></div>
+<div><dt><kbd>0</kbd></dt><dd>Whole ROM</dd></div>
+<div><dt><kbd>/</kbd></dt><dd>Search</dd></div>
+<div><dt><kbd>f</kbd></dt><dd>Full screen</dd></div>
+<div><dt><kbd>Esc</kbd></dt><dd>Clear the selection</dd></div>
+<div><dt><kbd>?</kbd></dt><dd>This list</dd></div>
+</dl><form method="dialog"><button class="main">Close</button></form></dialog>
+</div>
+<noscript>This page needs JavaScript: it reads your ROM in the browser.</noscript>
+<script type="module" src="main.js"></script>
+</body>
+</html>

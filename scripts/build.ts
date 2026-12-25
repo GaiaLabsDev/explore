@@ -1,0 +1,66 @@
+// Builds the page into dist/: npm run build
+// The maps are made from `main` of gaia-games (sources.ts). All addresses are relative, so the result works at any path.
+// Files are overwritten, never removed: publish from a fresh checkout, as the workflow does.
+import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
+import { join } from 'node:path';
+import { gzipSync } from 'node:zlib';
+import { build, type Plugin } from 'rolldown';
+import { gameFiles, readJson } from './lib/game-files.ts';
+import { makeIndex } from './lib/make-index.ts';
+import { fetchGames } from './sources.ts';
+
+const root = join(import.meta.dirname, '..'), dist = join(root, 'dist');
+
+/** @gaialabs/core imports Node modules for its file access. A page never calls that, so the names only need to exist. */
+const nodeStubs: Plugin = {
+    name: 'node-stubs',
+    resolveId: id => isBuiltin(id) ? `\0node:${id.replace(/^node:/, '')}` : undefined,
+    async load(id) {
+        if (!id.startsWith('\0node:')) return;
+        const names = Object.keys(await import(id.slice(1))).filter(n => n !== 'default' && /^[a-zA-Z_$][\w$]*$/.test(n));
+        return `const no = name => () => { throw new Error(name + ' of ${id.slice(1)} does not exist in a browser'); };\n${names.map(n => `const _${n} = no('${n}'); export { _${n} as ${n} };`).join('\n')}`;
+    },
+};
+const packed = (text: string) => `${(gzipSync(text).length / 1024).toFixed(1)} KiB compressed`;
+
+async function bundle(entries: Record<string, string>, dir: string) {
+    const { output } = await build({
+        input: entries, platform: 'browser', plugins: [nodeStubs], cwd: root,
+        // Core tests header conditions with eval(). It works here, but a content security policy would have to allow it.
+        onLog: (level, log, next) => { if (log.code !== 'EVAL') next(level, log); },
+        output: { dir, format: 'esm', entryFileNames: '[name].js', chunkFileNames: '[name].js', minify: true },
+    });
+    for (const file of output) if (file.type === 'chunk') console.log(`${file.fileName}: ${packed(file.code)}`);
+}
+
+const games = fetchGames(), stamp = games.commit === 'local folder' ? String(Date.now()) : games.commit.slice(0, 12);
+console.log(`gaia-games: ${games.dir} (${games.commit})`);
+mkdirSync(join(dist, 'spike'), { recursive: true });
+const write = (path: string, value: unknown) => { const text = JSON.stringify(value); writeFileSync(join(dist, path), text); return text; };
+
+function maps() {
+    const list = [];
+    for (const id of readdirSync(join(games.dir, 'games'))) {
+        const folder = join(games.dir, 'games', id);
+        if (!existsSync(join(folder, 'game.json'))) continue;
+        for (const region of Object.keys(readJson(join(folder, 'game.json')).regions)) {
+            const { index, notes, warnings } = makeIndex(gameFiles(folder, region), region), dir = `maps/${id}/${region}`;
+            mkdirSync(join(dist, dir, 'notes'), { recursive: true });
+            const text = write(`${dir}/index.json`, index);
+            for (const [bank, file] of notes) write(`${dir}/notes/${bank}.json`, file);
+            list.push({ game: id, region, title: index.title, sha1: index.sha1, unfinished: index.unfinished });
+            console.log(`${id} ${region}: ${index.rows.length} regions, ${packed(text)}, notes for ${notes.size} banks${warnings.map(w => `\n  ${w}`).slice(0, 8).join('')}`);
+        }
+    }
+    write('maps/index.json', { stamp, maps: list });
+}
+
+maps();
+await Promise.all([
+    bundle({ main: 'src/main.ts', 'rom-worker': 'src/rom-worker.ts' }, dist),
+    bundle({ spike: 'spike/spike.ts', 'core-worker': 'spike/core-worker.ts' }, join(dist, 'spike')),
+]);
+for (const file of ['index.html', 'style.css', 'favicon.ico', 'favicon-32x32.png']) cpSync(join(root, 'src', file), join(dist, file));
+cpSync(join(root, 'spike/index.html'), join(dist, 'spike/index.html'));
+write('spike/iog-files.json', gameFiles(join(games.dir, 'games/iog'), 'us'));

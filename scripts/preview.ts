@@ -1,0 +1,22 @@
+// Serves dist/ at http://localhost:4174/explore/, the path it will have on GitHub Pages: npm run preview
+// With --lan other devices of your network can open it too, for example a phone.
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { networkInterfaces } from 'node:os';
+import { extname, join, normalize } from 'node:path';
+
+const dist = join(import.meta.dirname, '../dist'), port = Number(process.env.PORT ?? 4174), lan = process.argv.includes('--lan');
+const TYPES: Record<string, string> = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.ico': 'image/x-icon', '.png': 'image/png' };
+
+createServer((request, response) => {
+    let path = decodeURIComponent(new URL(request.url!, 'http://x').pathname);
+    if (!path.startsWith('/explore/')) return void response.writeHead(302, { location: '/explore/' }).end();
+    path = normalize(path.slice('/explore'.length)).replace(/^(\.\.[\\/])+/, '');
+    let file = join(dist, path);
+    if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
+    if (!file.startsWith(dist) || !existsSync(file)) return void response.writeHead(404).end('Not found');
+    response.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' }).end(readFileSync(file));
+}).listen(port, lan ? undefined : '127.0.0.1', () => {
+    console.log(`http://localhost:${port}/explore/`);
+    if (lan) for (const a of Object.values(networkInterfaces()).flat()) if (a?.family === 'IPv4' && !a.internal) console.log(`http://${a.address}:${port}/explore/`);
+});

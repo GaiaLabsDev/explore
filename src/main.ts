@@ -1,0 +1,323 @@
+// The page: opens a ROM, finds its map, and keeps stage, panel, outline, search and address bar in step.
+import { bankSize, hex, romOffset, snesAddress } from './address.ts';
+import { KINDS, kindIndex } from './kinds.ts';
+import { Outline } from './outline.ts';
+import { esc, regionHref, regionPage, romPage, summary, verdict, where, type MapEntry, type Notes, type View } from './panel.ts';
+import { INDEX_FORMAT, RegionIndex, indexBefore, type IndexFile, type Region, type Row } from './region-index.ts';
+import { inspect, type Problem, type RomInfo } from './rom.ts';
+import { sample } from './sample.ts';
+import { HEX, Stage, type Layer } from './stage.ts';
+
+/** The list the ROM check page and other GaiaLabs tools on this origin read too */
+const VERIFIED = 'gaialabs-verified-roms';
+const PROBLEMS: Record<Problem | 'map', string> = {
+    archive: 'This file is an archive. Unpack it first, then open the .sfc or .smc file inside.',
+    small: 'This file is too small. A SNES ROM has at least 32 KiB.',
+    large: 'This file is too large. It is over 8 MiB, more than any SNES ROM.',
+    read: 'This file could not be read. Try to open it again.',
+    map: 'The map of this game could not be loaded. Check your connection, then open the ROM again.',
+};
+const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
+const narrow = matchMedia('(max-width: 56rem)');
+const page = $('page'), panel = $('panel'), start = $('start'), message = $('message'), live = $('live'), card = $('card');
+
+interface MapList { stamp: string; maps: MapEntry[] }
+let view: View | undefined, selected: Region | undefined, maps: Promise<MapList> | undefined;
+const loadMaps = (): Promise<MapList> => maps ??= fetch('maps/index.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch(e => { maps = undefined; throw e; });
+
+// ---- Notes, one file per 64 KiB of ROM ----
+const noteFiles = new Map<string, Promise<Record<string, Notes>>>();
+async function notesOf({ index: { file } }: View, region: Region): Promise<Notes> {
+    if (!region.hasBlockNote && !region.hasPartNote) return {};
+    const url = `maps/${file.game}/${file.region}/notes/${region.start >> 16}.json?v=${(await loadMaps()).stamp}`;
+    let list = noteFiles.get(url);
+    if (!list) noteFiles.set(url, list = fetch(url).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch(e => { noteFiles.delete(url); throw e; }));
+    return (await list)[region.id] ?? {};
+}
+
+// ---- Stage and outline ----
+const stage = new Stage($<HTMLCanvasElement>('stage'), {
+    hover(offset, x, y) {
+        const region = offset === undefined ? undefined : view?.index.at(offset, stage.scale >= 3);
+        if (stage.hovered !== region) { stage.hovered = region; stage.draw(); }
+        card.hidden = offset === undefined;
+        if (offset === undefined || !view) return;
+        card.innerHTML = `<b>${region ? esc(region.name) : 'Not mapped'}</b><span>${region ? esc(summary(view, region)) : 'No region covers this byte'}</span><code>${snesAddress(offset, view.layout, view.fast)} · offset $${hex(offset, 6)} · byte $${hex(rom[offset], 2)}</code>`;
+        const { clientWidth, clientHeight } = stage.canvas, { offsetWidth, offsetHeight } = card;
+        card.style.transform = `translate(${Math.max(8, Math.min(x + 16, clientWidth - offsetWidth - 8))}px,${y + 22 + offsetHeight > clientHeight ? Math.max(8, y - offsetHeight - 14) : y + 22}px)`;
+    },
+    select(offset) { select(offset === undefined ? undefined : view?.index.at(offset, stage.scale >= 3)); },
+    zoomTo(offset) { const region = view?.index.at(offset, stage.scale >= 3); if (region) stage.fit(region); },
+    moved() {
+        // What was under the pointer has moved on
+        card.hidden = true; stage.hovered = undefined;
+        $('zoom').textContent = stage.scale >= HEX ? 'Bytes' : stage.scale >= 3 ? 'Routines' : stage.scale >= .9 ? 'Regions' : 'Banks';
+    },
+});
+const outline = new Outline($('tree'), region => select(region, { move: 'fit', keepFocus: true }));
+let rom = new Uint8Array(0);
+
+function select(region: Region | undefined, { move, push = true, keepFocus = false }: { move?: 'fit' | 'reveal'; push?: boolean; keepFocus?: boolean } = {}) {
+    if (!view) return;
+    const current = view, changed = selected !== region;
+    selected = stage.selected = region;
+    if (region) {
+        if (move === 'fit') stage.fit(region); else if (move) stage.reveal(region);
+        if (changed) live.textContent = `${where(view, region)}, ${region.name}, ${summary(view, region)}`;
+    }
+    if (push && view.match) {
+        const to = region ? regionHref(view, region) : `#${view.match.game}/${view.match.region}`;
+        if (location.hash !== to) history.pushState(null, '', to);
+    }
+    stage.draw();
+    outline.mark(region);
+    if (!changed && $('details').childElementCount) return;
+    render(region);
+    if (region && narrow.matches && panel.dataset.height === 'peek') setSheet('half');
+    if (!keepFocus && region && document.activeElement?.closest('#details')) $('details').querySelector('h2')?.focus();
+    if (!region) return;
+    const holders: Region[] = []; for (let at = region.parent; at; at = at.parent) holders.push(at);
+    Promise.all([region, ...holders].map(r => notesOf(current, r))).then(([own, ...around]) => {
+        if (selected !== region || view !== current) return;
+        if (Object.keys(own).length || around.some(a => Object.keys(a).length)) render(region, own, around.map((notes, i) => ({ region: holders[i], notes })), true);
+    }).catch(() => { if (selected === region && view === current) { render(region, {}, [], true); $('details').querySelector('.fine')!.textContent = 'The notes could not be loaded. Check your connection and select the region again.'; } });
+}
+function render(region: Region | undefined, notes?: Notes, around?: { region: Region; notes: Notes }[], keepScroll = false) {
+    const details = $('details'), hadFocus = keepScroll && document.activeElement === details.querySelector('h2');
+    details.innerHTML = region ? regionPage(view!, region, notes, around) : romPage(view!);
+    if (hadFocus) details.querySelector('h2')?.focus();
+    if (!keepScroll) $('scroll').scrollTop = 0;
+}
+$('details').addEventListener('click', async e => {
+    const button = (e.target as HTMLElement).closest('button'), home = (e.target as HTMLElement).closest('[data-home]');
+    if (home) { e.preventDefault(); select(undefined); stage.home(); }
+    if (!button || !selected) return;
+    if ('fit' in button.dataset) stage.fit(selected);
+    if ('copy' in button.dataset) {
+        const url = new URL(regionHref(view!, selected), location.href).href;
+        try { await navigator.clipboard.writeText(url); button.textContent = 'Link copied'; } catch { button.textContent = 'Copy it from the address bar'; }
+    }
+});
+
+/** The arrow keys work at once. The outline of the focus appears with the first key, not before */
+const focusStage = () => stage.canvas.focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+
+// ---- Opening a ROM ----
+let turn = 0;
+function inWorker(bytes: Uint8Array<ArrayBuffer>, name: string): ReturnType<typeof inspect> {
+    return new Promise(done => {
+        const worker = new Worker(new URL('./rom-worker.js', import.meta.url), { type: 'module' });
+        worker.onmessage = e => { done(e.data); worker.terminate(); };
+        worker.onerror = () => { done({ problem: 'read' }); worker.terminate(); };
+        worker.postMessage({ bytes, name }, [bytes.buffer]);
+    });
+}
+/** For a ROM without a map: its header, and the places its vectors lead to */
+function bareIndex(info: RomInfo): IndexFile {
+    const { header } = info, layout = header?.layout ?? 'Hi', rows: Row[] = [];
+    if (header) {
+        const row = (name: string, from: number, to: number, kind: 'data' | 'code') => rows.push([0, name, from, to, kindIndex(kind), 0, -1, 0, 0, 0]);
+        row('header_and_vectors', header.at, header.at + 64, 'data');
+        const targets = info.vectors.map(v => ({ name: `${v.name}_start`, at: romOffset(v.address, layout) })).filter((v): v is { name: string; at: number } => v.at !== undefined && v.at + 16 <= info.romSize && (v.at + 16 <= header.at || v.at >= header.at + 64)).sort((a, b) => a.at - b.at);
+        targets.forEach((t, i) => { const next = targets[i + 1]?.at; if (next !== t.at) row(t.name, t.at, Math.min(t.at + 16, next ?? Infinity), 'code'); });
+    }
+    return { format: INDEX_FORMAT, game: '', region: '', title: header?.title ?? info.name, version: '', sha1: info.sha1, unfinished: false, layout, fast: header?.fast ?? true, credits: [], types: [''], groups: [''], scenes: [''], rows };
+}
+
+async function open(file: File) {
+    const own = ++turn;
+    say(`Reading ${file.name}`);
+    if (file.size > 0x800200) return say(PROBLEMS.large, true);
+    let result: Awaited<ReturnType<typeof inspect>>;
+    try { result = await inWorker(new Uint8Array(await file.arrayBuffer()), file.name); } catch { result = { problem: 'read' }; }
+    if (own !== turn) return;
+    if ('problem' in result) return say(PROBLEMS[result.problem], true);
+    const { info } = result;
+    let match: MapEntry | undefined, index: IndexFile;
+    try {
+        const list = await loadMaps();
+        match = list.maps.find(m => m.sha1 === info.sha1);
+        if (match) {
+            const response = await fetch(`maps/${match.game}/${match.region}/index.json?v=${list.stamp}`);
+            if (!response.ok) throw new Error(String(response.status));
+            index = await response.json();
+        } else index = bareIndex(info);
+    } catch { if (own === turn) say(PROBLEMS.map, true); return; }
+    if (own !== turn) return;
+    if (match) remember(match.sha1);
+    show({ info, layout: index.layout, fast: index.fast, index: new RegionIndex(index), match, sample: false }, result.rom);
+}
+function remember(sha1: string) {
+    try {
+        const old: unknown = JSON.parse(localStorage.getItem(VERIFIED) ?? '[]'), list = Array.isArray(old) ? old : [];
+        if (!list.includes(sha1)) localStorage.setItem(VERIFIED, JSON.stringify([...list, sha1]));
+    } catch { /* No storage: the ROM opens all the same */ }
+}
+function show(next: View, bytes: Uint8Array<ArrayBuffer>) {
+    view = next; rom = bytes; selected = undefined;
+    page.dataset.state = next.sample ? 'start' : 'open';
+    start.hidden = !next.sample;
+    const layer: Layer = next.match || next.sample ? 'kind' : 'variety';
+    $<HTMLSelectElement>('layer').value = stage.layer = layer;
+    $<HTMLSelectElement>('layer').querySelector('option')!.disabled = layer === 'variety';
+    const badge = verdict(next);
+    $('title').textContent = next.sample ? '' : next.match?.title ?? next.info.header?.title ?? next.info.name;
+    $('badge').textContent = next.sample ? '' : next.match ? next.match.unfinished ? 'Unfinished map' : 'Exact match' : 'No map';
+    $('badge').className = `tag ${badge.kind}`;
+    legend();
+    setSheet(next.sample ? 'peek' : 'half');
+    stage.show({ rom: bytes, variety: next.info.variety, layout: next.layout, fast: next.fast, index: next.index });
+    const size = bankSize(next.layout);
+    outline.show(next.index, size, Math.ceil(next.info.romSize / size));
+    $('details').replaceChildren(); render(undefined);
+    if (next.sample) return;
+    say('');
+    live.textContent = `${badge.title}. ${badge.text}`;
+    // A link that was opened before its ROM
+    if (!follow(false)) history.replaceState(null, '', next.match ? `#${next.match.game}/${next.match.region}` : location.pathname + location.search);
+    if (document.activeElement === document.body || document.activeElement?.closest('#start')) focusStage();
+}
+function say(text: string, problem = false) {
+    message.textContent = text; message.classList.toggle('problem', problem);
+    $('toast').hidden = !text || !start.hidden; $('toast').textContent = text;
+    if (problem && start.hidden) setTimeout(() => { if ($('toast').textContent === text) $('toast').hidden = true; }, 8000);
+}
+
+// ---- Links: #game/region/name or #game/region/@offset ----
+function readHash() {
+    try { const [game, region, name] = location.hash.slice(1).split('/').map(decodeURIComponent); return game && region ? { game, region, name } : undefined; } catch { return undefined; }
+}
+/** Shows what the address names. False when it does not belong to the open ROM */
+function follow(animate = true): boolean {
+    const to = readHash();
+    if (!to || !view?.match || to.game !== view.match.game || to.region !== view.match.region) return false;
+    const region = to.name ? view.index.fromLink(to.name) : undefined;
+    if (to.name && !region) say(`This map has nothing called ${to.name}. It may have been renamed.`, true);
+    select(region, { move: animate && region === selected ? undefined : 'fit', push: false });
+    return true;
+}
+async function invite() {
+    const to = readHash();
+    if (!to) return;
+    const entry = (await loadMaps().catch(() => undefined))?.maps.find(m => m.game === to.game && m.region === to.region);
+    if (entry && view?.sample) $('invite').textContent = `This link leads to ${to.name ? `${to.name} in ` : ''}${entry.title}. Open your own copy of that ROM to see it.`;
+}
+addEventListener('popstate', () => { if (!view || view.sample) invite(); else if (!follow()) if (readHash()) say('This link belongs to another ROM. Open that ROM to see it.', true); else select(undefined, { push: false }); });
+
+// ---- Search ----
+const search = $<HTMLInputElement>('search'), results = $('results');
+let hits: Region[] = [], active = -1;
+function find(text: string): Region[] {
+    if (!view) return [];
+    const { index, layout } = view, address = /^\$?([0-9a-f]{2}):?([0-9a-f]{4})$/i.exec(text), offset = /^@\$?([0-9a-f]{1,6})$/i.exec(text), list: Region[] = [];
+    const at = offset ? parseInt(offset[1], 16) : address ? romOffset(parseInt(address[1] + address[2], 16), layout) : undefined, there = at === undefined ? undefined : index.at(at);
+    if (there) list.push(there);
+    const words = text.toLowerCase().split(/[\s_]+/).filter(Boolean);
+    if (!words.length) return list;
+    const found = index.regions.map(region => ({ region, name: region.name.toLowerCase() })).filter(({ region, name }) => words.every(w => name.includes(w) || region.scene.toLowerCase().includes(w)));
+    const rank = (name: string) => name === words.join('_') ? 0 : name.startsWith(words[0]) ? 1 : name.includes(words[0]) ? 2 : 3;
+    return [...list, ...found.sort((a, b) => rank(a.name) - rank(b.name) || a.name.length - b.name.length).slice(0, 40).map(f => f.region)];
+}
+function suggest() {
+    hits = search.value.trim() ? find(search.value.trim()) : []; active = hits.length ? 0 : -1;
+    results.innerHTML = hits.map((r, i) => `<li role="option" id="hit-${i}" aria-selected="${i === active}"><i class="swatch" style="background:${KINDS[r.kind].color}"></i><b>${esc(r.name)}</b><small>${esc(summary(view!, r))}</small></li>`).join('') || '<li class="none">Nothing found. Search for a name, a place, $C3:8000 or @038000.</li>';
+    toggleResults(!!search.value.trim());
+}
+function toggleResults(on: boolean) { results.hidden = !on; search.setAttribute('aria-expanded', String(on)); if (on && active >= 0) search.setAttribute('aria-activedescendant', `hit-${active}`); else search.removeAttribute('aria-activedescendant'); }
+function take(i: number) { if (!hits[i]) return; toggleResults(false); search.blur(); select(hits[i], { move: 'fit' }); focusStage(); }
+search.addEventListener('input', suggest);
+search.addEventListener('focus', () => { if (search.value.trim()) suggest(); });
+search.addEventListener('blur', () => toggleResults(false));
+search.addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!hits.length) return;
+        e.preventDefault();
+        results.children[active]?.setAttribute('aria-selected', 'false');
+        active = (active + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length;
+        results.children[active].setAttribute('aria-selected', 'true'); results.children[active].scrollIntoView({ block: 'nearest' });
+        toggleResults(true);
+    } else if (e.key === 'Enter') { e.preventDefault(); take(active); } else if (e.key === 'Escape') { toggleResults(false); stage.canvas.focus(); }
+});
+results.addEventListener('pointerdown', e => e.preventDefault());   // keeps the focus in the field until the click
+results.addEventListener('click', e => { const li = (e.target as HTMLElement).closest('li[id]'); if (li) take(Number(li.id.slice(4))); });
+
+// ---- Controls ----
+function legend() {
+    const variety = [['#1b4c7a', 'Blank'], ['#17a77b', 'Repeating'], ['#0a9fee', 'Mixed'], ['#ffc61a', 'Dense, often packed data or sound']];
+    const used = new Set(view!.index.pieces.map(p => p.region.kind));
+    $('legend').innerHTML = (stage.layer === 'variety' ? variety : KINDS.filter((_, i) => used.has(i) || (i === 0 && !view!.sample)).map(k => [k.color, k.name])).map(([color, name]) => `<li><i class="swatch" style="background:${color}"></i>${name}</li>`).join('');
+}
+$<HTMLSelectElement>('layer').addEventListener('change', e => { stage.layer = (e.target as HTMLSelectElement).value as Layer; stage.repaint(); legend(); });
+const patterns = $<HTMLInputElement>('patterns');
+patterns.checked = stage.patterns;
+patterns.addEventListener('change', () => { stage.patterns = patterns.checked; stage.repaint(); });
+
+type Sheet = 'peek' | 'half' | 'full';
+function setSheet(height: Sheet) {
+    panel.dataset.height = height;
+    $('sheet').setAttribute('aria-label', height === 'full' ? 'Make the details smaller' : 'Make the details larger');
+    inset();
+}
+function inset() { stage.inset = narrow.matches && panel.dataset.height !== 'full' ? panel.offsetHeight : 0; if (view) stage.draw(); }
+$('sheet').addEventListener('click', () => setSheet(({ peek: 'half', half: 'full', full: 'peek' } as const)[panel.dataset.height as Sheet]));
+new ResizeObserver(inset).observe(panel);
+
+for (const tab of ['details', 'tree'] as const) $(`tab-${tab}`).addEventListener('click', () => showTab(tab));
+function showTab(tab: 'details' | 'tree') {
+    for (const t of ['details', 'tree']) { $(t).hidden = t !== tab; $(`tab-${t}`).ariaSelected = String(t === tab); $(`tab-${t}`).tabIndex = t === tab ? 0 : -1; }
+    if (tab === 'tree') outline.scroll();
+    if (narrow.matches && panel.dataset.height === 'peek') setSheet('half');
+}
+$('tabs').addEventListener('keydown', e => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const to = $('details').hidden ? 'details' : 'tree';
+    showTab(to); $(`tab-${to}`).focus(); e.preventDefault(); e.stopPropagation();
+});
+
+const help = $<HTMLDialogElement>('help');
+$('ask').addEventListener('click', () => help.showModal());
+const fullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else page.requestFullscreen?.().catch(() => { }); };
+$('full').addEventListener('click', fullscreen);
+$('full').hidden = !document.fullscreenEnabled;
+$('hide').addEventListener('click', () => { const off = page.classList.toggle('wide'); $('hide').ariaPressed = String(off); });
+$('in').addEventListener('click', () => stage.zoom(1.6)); $('out').addEventListener('click', () => stage.zoom(1 / 1.6)); $('home').addEventListener('click', () => stage.home());
+
+function step(by: 1 | -1) {
+    if (!view) return;
+    const { pieces, labels } = view.index, list: { start: number; region: Region }[] = selected?.level === 'label' ? labels.map(region => ({ start: region.start, region })) : pieces;
+    const at = selected ? indexBefore(list, selected.start) : by > 0 ? -1 : list.length, to = list[Math.min(list.length - 1, Math.max(0, at + by))];
+    if (to) select(to.region, { move: 'reveal' });
+}
+addEventListener('keydown', e => {
+    const target = e.target as HTMLElement;
+    if (e.ctrlKey || e.metaKey || e.altKey || help.open || target.closest('input,select,textarea')) return;
+    const onStage = target === stage.canvas || target === document.body;
+    if (onStage && e.key.startsWith('Arrow')) step(e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1);
+    else if (onStage && e.key === 'Enter' && selected) stage.fit(selected);
+    else if (e.key === ']' || e.key === '+') stage.zoom(1.6);
+    else if (e.key === '[' || e.key === '-') stage.zoom(1 / 1.6);
+    else if (e.key === '0') stage.home();
+    else if (e.key === '/') search.focus();
+    else if (e.key === 'f') fullscreen();
+    else if (e.key === '?') help.showModal();
+    else if (e.key === 'Escape' && selected) select(undefined);
+    else return;
+    e.preventDefault();
+});
+
+for (const id of ['file', 'file2']) $<HTMLInputElement>(id).addEventListener('change', e => { const input = e.target as HTMLInputElement; if (input.files?.[0]) open(input.files[0]); input.value = ''; });
+let depth = 0;
+const holds = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files'), over = (on: boolean) => page.classList.toggle('over', on);
+addEventListener('dragenter', e => { if (holds(e)) { depth++; over(true); } });
+addEventListener('dragleave', e => { if (holds(e) && --depth <= 0) { depth = 0; over(false); } });
+addEventListener('dragover', e => { if (holds(e)) e.preventDefault(); });
+addEventListener('drop', e => { if (!holds(e)) return; e.preventDefault(); depth = 0; over(false); const file = e.dataTransfer!.files[0]; if (file) open(file); });
+$('look').addEventListener('click', () => { start.hidden = true; focusStage(); });
+
+// ---- Start ----
+const made = sample();
+inspect(made.rom, 'Sample').then(result => {
+    if ('problem' in result || turn) return;
+    show({ info: result.info, layout: 'Hi', fast: true, index: new RegionIndex(made.index), sample: true }, result.rom);
+    invite();
+});
