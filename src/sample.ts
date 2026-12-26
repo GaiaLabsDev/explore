@@ -31,7 +31,7 @@ export function sample(): { rom: Uint8Array<ArrayBuffer>; index: IndexFile } {
     return {
         rom, index: {
             format: INDEX_FORMAT, game: 'sample', region: 'sample', title: 'Sample', version: '', sha1: '', unfinished: false, layout: 'Hi', fast: true,
-            credits: [], types: [''], groups: ['sample'], scenes: [''], rows,
+            credits: [], types: [''], groups: ['sample'], scenes: [''], views: {}, fileViews: {}, packed: [], code: false, rows,
         },
     };
 }

@@ -11,7 +11,12 @@ const files = readdirSync(dist, { recursive: true, withFileTypes: true }).filter
 for (const file of files) if (!['.html', '.css', '.js', '.json', '.ico', '.png'].includes(extname(file))) problems.push(`${file}: unexpected kind of file`);
 for (const file of files.filter(f => /\.(html|css|js)$/.test(f))) for (const [, address] of read(file).matchAll(/(?:\b(?:href|src)=["']|url\(["']?|fetch\(["'`])(\/[^"'`)]*)/g)) problems.push(`${file}: ${address} is not relative`);
 
-const first = ['main.js', 'rom-worker.js', 'rom.js', 'style.css', 'index.html'].reduce((sum, f) => sum + gzipSync(read(f)).length, 0) / 1024;
+/** A script and what it imports before it runs */
+const withImports = (file: string, all = new Set<string>()): Set<string> => {
+    if (!all.has(file)) { all.add(file); for (const [, next] of read(file).matchAll(/(?:from|import)\s*["']\.\/([^"']+)["']/g)) withImports(next, all); }
+    return all;
+};
+const first = [...new Set([...withImports('main.js'), ...withImports('rom-worker.js')]), 'style.css', 'index.html'].reduce((sum, f) => sum + gzipSync(read(f)).length, 0) / 1024;
 if (first > 150) problems.push(`The page has ${first.toFixed(0)} KiB before the map; the limit is 150`);
 
 const { maps } = JSON.parse(read('maps/index.json'));

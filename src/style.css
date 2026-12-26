@@ -87,3 +87,13 @@ noscript{position:fixed;inset:0;z-index:9;display:grid;place-items:center;paddin
 @media(max-width:30rem){#zoom{display:none}[data-state=open] header h1{display:none}#game{width:100%}[data-state=start]:has(#start:not([hidden])) :is(#find,#tools){display:none}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 @media(forced-colors:active){#stage,.swatch,.shares,#tree .name{forced-color-adjust:none}}
+
+.look{margin:1.2rem 0}.look [data-part]:empty{display:none}.fields{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:end;margin:.7rem 0}.fields>span:empty{display:none}
+.field{display:inline-grid;gap:.15rem;font-size:.92rem;color:var(--dim);max-width:100%}.field :is(select,input){font:inherit;font-size:1rem;min-height:44px;padding:.3rem .5rem;border:1px solid var(--line);border-radius:0;background:var(--bg);color:var(--ink);max-width:100%}.field input{width:7rem}
+.sheet{position:relative;overflow:auto;max-height:26rem;background:repeating-conic-gradient(#1a3552 0 25%,#12283f 0 50%) 0 0/16px 16px}.sheet canvas{display:block;image-rendering:pixelated;cursor:crosshair}.sheet i{position:absolute;pointer-events:none;box-shadow:0 0 0 2px #ffc61a,0 0 0 3px #000}
+.one>p{display:flex;flex-wrap:wrap;gap:.6rem;align-items:end}.one th{font-size:.88rem;white-space:nowrap}.one td{padding:.1rem .8rem .1rem 0;white-space:nowrap}.one caption{text-align:left;padding-bottom:.3rem}
+.look pre{background:var(--soft);padding:.7rem;overflow:auto;max-height:24rem;font-size:.85rem;margin:.5rem 0}
+.wave{width:100%;height:auto;background:var(--soft)}
+.colors{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(10.5rem,1fr));gap:.1rem .8rem;font-size:.9rem}.colors li{display:flex;align-items:center;gap:.45rem}.colors i{width:1.5rem;height:1.5rem;flex:none;box-shadow:0 0 0 1px #0004}.colors span{min-width:1.7rem;text-align:right;color:var(--dim)}
+.texts{list-style:none;padding:0}.texts li{padding:.6rem 0;border-top:1px solid var(--line);content-visibility:auto;contain-intrinsic-size:auto 5rem}#details .texts p{margin:.2rem 0 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.code{display:inline-block;padding:0 .35rem;margin:0 .1rem;font:.8em ui-monospace,Consolas,monospace;background:var(--soft);color:var(--dim)}

@@ -35,6 +35,8 @@ export function makeIndex(files: Record<string, unknown>, region: string): MadeI
     const { manifest, module } = gameModuleFromFiles(files, region), data = module as any, warnings: string[] = [];
     const layout: Layout = data.config.memoryMode, info = manifest.regions[region];
     const codeStructs = new Set(Object.entries<any>(data.structs).filter(([, s]) => s.types?.some((t: string) => /^Code\b/.test(t))).map(([name]) => name));
+    const views: IndexFile['views'] = {}, fileViews: IndexFile['fileViews'] = {};
+    for (const [name, type] of Object.entries<any>(data.fileTypes ?? {})) if (type.view) views[name] = type.view;
     const drafts: Draft[] = [], kind = (type: string) => kindOf(type, codeStructs);
 
     for (const [group, blocks] of Object.entries<any>(data.blocks)) for (const [name, block] of Object.entries<any>(blocks)) {
@@ -54,6 +56,7 @@ export function makeIndex(files: Record<string, unknown>, region: string): MadeI
         own.kind = [...sizes].sort((a, b) => b[1] - a[1])[0][0];
     }
     for (const [group, scenes] of Object.entries<any>(data.files)) for (const [scene, list] of Object.entries<any>(scenes)) for (const [name, file] of Object.entries<any>(list)) {
+        if (file.view !== undefined) fileViews[name] = file.view;
         if (file.end <= file.start) { warnings.push(`${name} is empty`); continue; }
         drafts.push({ level: 'file', name, group, scene, ranges: file.split ? splitRanges(file.start, file.end) : [[file.start, file.end]], kind: kind(file.type), type: file.type });
     }
@@ -116,7 +119,8 @@ export function makeIndex(files: Record<string, unknown>, region: string): MadeI
         index: {
             format: INDEX_FORMAT, game: manifest.id, region, title: info.title ?? manifest.title, version: manifest.version, sha1: info.sha1,
             unfinished: !!info.unfinished, layout, fast: data.config.cpuMode === 'Fast', credits: manifest.credits ?? [],
-            types: types.values, groups: groups.values, scenes: scenes.values, rows,
+            types: types.values, groups: groups.values, scenes: scenes.values, views, fileViews, code: manifest.code !== undefined,
+            packed: Object.entries<any>(data.fileTypes ?? {}).filter(([, t]) => t.compressed).map(([name]) => name), rows,
         }, notes, warnings,
     };
 }

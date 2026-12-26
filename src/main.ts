@@ -1,6 +1,8 @@
 // The page: opens a ROM, finds its map, and keeps stage, panel, outline, search and address bar in step.
 import { bankSize, hex, romOffset, snesAddress } from './address.ts';
 import { KINDS, kindIndex } from './kinds.ts';
+import { Look, SCAN_FORMAT } from './look/client.ts';
+import { LookSection } from './look/section.ts';
 import { Outline } from './outline.ts';
 import { esc, regionHref, regionPage, romPage, summary, verdict, where, type MapEntry, type Notes, type View } from './panel.ts';
 import { INDEX_FORMAT, RegionIndex, indexBefore, type IndexFile, type Region, type Row } from './region-index.ts';
@@ -22,6 +24,7 @@ const narrow = matchMedia('(max-width: 56rem)');
 const page = $('page'), panel = $('panel'), start = $('start'), message = $('message'), live = $('live'), card = $('card');
 
 interface MapList { stamp: string; maps: MapEntry[] }
+let stamp = '';
 let view: View | undefined, selected: Region | undefined, maps: Promise<MapList> | undefined;
 const loadMaps = (): Promise<MapList> => maps ??= fetch('maps/index.json', { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch(e => { maps = undefined; throw e; });
 
@@ -55,7 +58,7 @@ const stage = new Stage($<HTMLCanvasElement>('stage'), {
     },
 });
 const outline = new Outline($('tree'), region => select(region, { move: 'fit', keepFocus: true }));
-let rom = new Uint8Array(0);
+let rom = new Uint8Array(0), look: Look | undefined, inside: LookSection | undefined;
 
 function select(region: Region | undefined, { move, push = true, keepFocus = false }: { move?: 'fit' | 'reveal'; push?: boolean; keepFocus?: boolean } = {}) {
     if (!view) return;
@@ -85,6 +88,8 @@ function select(region: Region | undefined, { move, push = true, keepFocus = fal
 function render(region: Region | undefined, notes?: Notes, around?: { region: Region; notes: Notes }[], keepScroll = false) {
     const details = $('details'), hadFocus = keepScroll && document.activeElement === details.querySelector('h2');
     details.innerHTML = region ? regionPage(view!, region, notes, around) : romPage(view!);
+    if (inside?.region !== region) { inside?.close(); inside = region && look && new LookSection(view!, region, look, rom); }
+    if (inside) details.querySelector('#look')?.replaceWith(inside.element);
     if (hadFocus) details.querySelector('h2')?.focus();
     if (!keepScroll) $('scroll').scrollTop = 0;
 }
@@ -121,7 +126,7 @@ function bareIndex(info: RomInfo): IndexFile {
         const targets = info.vectors.map(v => ({ name: `${v.name}_start`, at: romOffset(v.address, layout) })).filter((v): v is { name: string; at: number } => v.at !== undefined && v.at + 16 <= info.romSize && (v.at + 16 <= header.at || v.at >= header.at + 64)).sort((a, b) => a.at - b.at);
         targets.forEach((t, i) => { const next = targets[i + 1]?.at; if (next !== t.at) row(t.name, t.at, Math.min(t.at + 16, next ?? Infinity), 'code'); });
     }
-    return { format: INDEX_FORMAT, game: '', region: '', title: header?.title ?? info.name, version: '', sha1: info.sha1, unfinished: false, layout, fast: header?.fast ?? true, credits: [], types: [''], groups: [''], scenes: [''], rows };
+    return { format: INDEX_FORMAT, game: '', region: '', title: header?.title ?? info.name, version: '', sha1: info.sha1, unfinished: false, layout, fast: header?.fast ?? true, credits: [], types: [''], groups: [''], scenes: [''], views: {}, fileViews: {}, packed: [], code: false, rows };
 }
 
 async function open(file: File) {
@@ -136,7 +141,7 @@ async function open(file: File) {
     let match: MapEntry | undefined, index: IndexFile;
     try {
         const list = await loadMaps();
-        match = list.maps.find(m => m.sha1 === info.sha1);
+        match = list.maps.find(m => m.sha1 === info.sha1); stamp = list.stamp;
         if (match) {
             const response = await fetch(`maps/${match.game}/${match.region}/index.json?v=${list.stamp}`);
             if (!response.ok) throw new Error(String(response.status));
@@ -155,6 +160,9 @@ function remember(sha1: string) {
 }
 function show(next: View, bytes: Uint8Array<ArrayBuffer>) {
     view = next; rom = bytes; selected = undefined;
+    look?.close(); inside?.close(); inside = undefined;
+    const { match, info } = next;
+    look = new Look(() => ({ game: match?.game ?? '', region: match?.region ?? '', stamp, code: next.index.file.code, mapped: !!match, rom: bytes.slice() }), `${SCAN_FORMAT} ${info.sha1} ${stamp}`);
     page.dataset.state = next.sample ? 'start' : 'open';
     start.hidden = !next.sample;
     const layer: Layer = next.match || next.sample ? 'kind' : 'variety';

@@ -26,6 +26,8 @@ GAIA_GAMES=../gaia-games npm run build
 | Folder | What it holds |
 |---|---|
 | `src/` | The page: `rom.ts` reads a ROM, `region-index.ts` says what is where, `grid.ts` and `stage.ts` draw it, `panel.ts` and `outline.ts` describe it, `main.ts` connects them |
+| `src/look/` | "Look inside": a worker unpacks and decodes a region with `@gaialabs/core`, `section.ts` shows it as tiles, colors, maps, texts, sound and bytes |
+| `src/scene/` | What a scene of the Quintet games loads, and how its tiles, colors, metatiles and maps fit together. After [gaia-mapper](https://github.com/Azarem/gaia-mapper); it imports nothing of the page, so that it can become a library for both |
 | `scripts/` | The build. `lib/make-index.ts` turns a game folder into a region index and notes, with `@gaialabs/core` |
 | `spike/` | A test page, `/explore/spike/`, that compares two ways to draw 4 MiB and runs core in a worker |
 | `test/` | Tests on made-up bytes and a made-up map |
@@ -33,6 +35,9 @@ GAIA_GAMES=../gaia-games npm run build
 ## How it works
 
 - **The map is made at build time.** `dist/maps/<game>/<region>/index.json` lists every block, part, file and label. The notes are in one file per 64 KiB of ROM and are fetched when a region is opened.
+- **Pictures are decoded on demand.** The map says how to show a file (`view`, guide 10 of core). Codecs of one game are in its `types/` folder in gaia-games and are bundled to `dist/maps/<game>/code.js`.
+- **Colors come from the scene scripts** of the ROM where the game has them. Where a palette is a guess, the page says so.
+- **The first look into a ROM** reads all its texts and scenes, which takes seconds. The result is kept in IndexedDB, on the device.
 - **Links** are `#game/region/name`, or `#game/region/@offset` in hexadecimal. They hold no ROM data.
 - **Addresses are relative**, so the same build works at any path.
 - **Matched ROMs** are remembered by their SHA-1 in `localStorage`, under `gaialabs-verified-roms`, the list that the other GaiaLabs tools use.
@@ -42,8 +47,18 @@ GAIA_GAMES=../gaia-games npm run build
 
 - No ROM, and nothing made from one, goes into this repository: no graphics, text, music, or screenshots of a game. Tests use made-up bytes.
 - The page sends nothing of a ROM anywhere and never helps to find one.
-- Longer quotes in notes are left out by the build (`withoutQuotes` in `scripts/lib/notes.ts`), because they are lines of the game.
+- Text is shown in full: notes, and the texts in the visitor's own ROM. Do not shorten, summarize or hide any, unless the page cannot be used otherwise.
 - What a region is called or means is corrected in gaia-games, not here.
+
+## Made for people and for programs
+
+An LLM must be able to explore the site through a browser connector, such as Claude in Chrome or Playwright, as well as a person can with a mouse. So for every change:
+
+- What a canvas shows is also there as text, or as a control that gives it as text: the pixels and bytes of a tile, the numbers of a map, the values of a color.
+- Every control is a real `button`, `select`, `input`, `summary` or link with a name of its own. Nothing works only by hovering, dragging or pointing at a pixel.
+- A part that is still loading has `aria-busy="true"`, so that a program knows when to read on.
+- Every region has a stable link, and links work when they are typed into the address bar.
+- Test a change by role and name first, and look at a picture second. Real ROMs are for local tests only: never commit their screenshots.
 
 ## Publishing
 

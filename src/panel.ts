@@ -71,6 +71,7 @@ ${facts([
         ...(region.group ? [['Group', esc(region.group)] as [string, string]] : []), ...(region.scene ? [['Scene', esc(region.scene)] as [string, string]] : []),
     ])}
 <div class="row-actions"><button type="button" data-fit>Zoom to it</button>${view.match ? '<button type="button" data-copy>Copy link</button>' : ''}</div>
+<div id="look"></div>
 ${loading ? '<p class="fine">Loading the notes</p>' : own.length ? `<h3>What it is</h3><div class="note">${own.join('<hr>')}</div>` : view.sample ? '<p>In a game that GaiaLabs has mapped, this is where the notes about a region appear.</p>' : view.match ? `<p class="fine">Nobody has written a note about this ${region.level} yet.</p>` : ''}
 ${outer.map(a => `<details${own.length ? '' : ' open'}><summary>About ${esc(a.region.name)}, which holds it</summary><div class="note">${[a.notes.part, a.notes.block].filter(Boolean).join('<hr>')}</div></details>`).join('')}
 ${list.length ? `<h3>Inside it</h3><ul class="plain">${list.slice(0, SHORT).map(item).join('')}</ul>${list.length > SHORT ? `<details><summary>${list.length - SHORT} more</summary><ul class="plain">${list.slice(SHORT).map(item).join('')}</ul></details>` : ''}` : ''}`;

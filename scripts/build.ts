@@ -39,18 +39,24 @@ console.log(`gaia-games: ${games.dir} (${games.commit})`);
 mkdirSync(join(dist, 'spike'), { recursive: true });
 const write = (path: string, value: unknown) => { const text = JSON.stringify(value); writeFileSync(join(dist, path), text); return text; };
 
+/** The game's own codecs and types, by the path of the bundle */
+const codes: Record<string, string> = {};
 function maps() {
     const list = [];
     for (const id of readdirSync(join(games.dir, 'games'))) {
         const folder = join(games.dir, 'games', id);
         if (!existsSync(join(folder, 'game.json'))) continue;
-        for (const region of Object.keys(readJson(join(folder, 'game.json')).regions)) {
+        const { code, regions } = readJson(join(folder, 'game.json'));
+        if (code) codes[`maps/${id}/code`] = join(folder, code);
+        for (const region of Object.keys(regions)) {
             const { index, notes, warnings } = makeIndex(gameFiles(folder, region), region), dir = `maps/${id}/${region}`;
             mkdirSync(join(dist, dir, 'notes'), { recursive: true });
             const text = write(`${dir}/index.json`, index);
+            // What the look worker gives to core: the map without its notes, which decoding does not need
+            const map = write(`${dir}/module.json`, Object.fromEntries(Object.entries(gameFiles(folder, region)).filter(([path]) => !path.startsWith('notes/'))));
             for (const [bank, file] of notes) write(`${dir}/notes/${bank}.json`, file);
             list.push({ game: id, region, title: index.title, sha1: index.sha1, unfinished: index.unfinished });
-            console.log(`${id} ${region}: ${index.rows.length} regions, ${packed(text)}, notes for ${notes.size} banks${warnings.map(w => `\n  ${w}`).slice(0, 8).join('')}`);
+            console.log(`${id} ${region}: ${index.rows.length} regions, ${packed(text)}, for decoding ${packed(map)}, notes for ${notes.size} banks${warnings.map(w => `\n  ${w}`).slice(0, 8).join('')}`);
         }
     }
     write('maps/index.json', { stamp, maps: list });
@@ -58,7 +64,8 @@ function maps() {
 
 maps();
 await Promise.all([
-    bundle({ main: 'src/main.ts', 'rom-worker': 'src/rom-worker.ts' }, dist),
+    bundle({ main: 'src/main.ts', 'rom-worker': 'src/rom-worker.ts', 'look-worker': 'src/look/worker.ts' }, dist),
+    ...Object.entries(codes).map(([name, file]) => bundle({ [name]: file }, dist)),
     bundle({ spike: 'spike/spike.ts', 'core-worker': 'spike/core-worker.ts' }, join(dist, 'spike')),
 ]);
 for (const file of ['index.html', 'style.css', 'favicon.ico', 'favicon-32x32.png']) cpSync(join(root, 'src', file), join(dist, file));

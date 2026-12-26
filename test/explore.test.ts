@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
 import { crc32 as zlibCrc } from 'node:zlib';
-import { renderNote, withoutQuotes } from '../scripts/lib/notes.ts';
+import { renderNote } from '../scripts/lib/notes.ts';
 import { makeIndex, splitRanges } from '../scripts/lib/make-index.ts';
 import { bankSize, romOffset, snesAddress } from '../src/address.ts';
 import { Grid } from '../src/grid.ts';
@@ -143,7 +143,7 @@ test('links: by name, by offset, and nothing for a name that is gone', () => {
     assert.equal(index.fromLink('nothing_here'), undefined);
 });
 
-test('notes: longer quotes are left out, code and short terms stay', () => {
-    assert.equal(withoutQuotes('Says "Hello there, my friend!" and `LDA "a b c d e"` in "slow mode".'), 'Says [quote left out] and `LDA "a b c d e"` in "slow mode".');
+test('notes: the text is complete, and names in it are links, but not in code', () => {
+    assert.match(renderNote('Says "Hello there, my friend!" and more.', () => undefined), /Hello there, my friend!/);
     assert.match(renderNote('```\nfoo_bar1\n```\nfoo_bar1', () => '#x'), /<code>foo_bar1\n<\/code>[\s\S]*<a href="#x">foo_bar1<\/a>/);
 });

@@ -1,10 +1,11 @@
 // The region index: what the map of a game says about each part of a ROM, small enough to load at once.
 // scripts/lib/make-index.ts writes it from gaia-games; the page reads it here. No bytes of a ROM are in it.
 import type { Layout } from './address.ts';
+import type { ViewSpec } from './look/types.ts';
 
 export const LEVELS = ['block', 'part', 'file', 'label'] as const;
 export type Level = typeof LEVELS[number];
-export const INDEX_FORMAT = 1;
+export const INDEX_FORMAT = 2;
 
 /**
  * level (LEVELS), name, start, end, kind (KINDS), type, parent (-1: none), group, scene,
@@ -17,6 +18,12 @@ export interface IndexFile {
     unfinished: boolean; layout: Layout; fast: boolean;
     credits: { name: string; role?: string; url?: string }[];
     types: string[]; groups: string[]; scenes: string[];
+    /** How to show the files of a type, and single files that differ (false: not at all) */
+    views: Record<string, ViewSpec>; fileViews: Record<string, ViewSpec | false>;
+    /** Types whose files are packed in the ROM */
+    packed: string[];
+    /** The game brings code of its own (code.js), for example a view codec */
+    code: boolean;
     rows: Row[];
 }
 export interface Region {
