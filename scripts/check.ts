@@ -1,5 +1,5 @@
 // Checks what `npm run build` wrote: sizes, relative addresses, links in notes, and that no file could hold game data.
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { RegionIndex, type IndexFile } from '../src/region-index.ts';
@@ -8,7 +8,7 @@ const dist = join(import.meta.dirname, '../dist'), problems: string[] = [];
 const read = (path: string) => readFileSync(join(dist, path), 'utf-8');
 const files = readdirSync(dist, { recursive: true, withFileTypes: true }).filter(f => f.isFile()).map(f => join(f.parentPath, f.name).slice(dist.length + 1).replaceAll('\\', '/'));
 
-for (const file of files) if (!['.html', '.css', '.js', '.json', '.ico', '.png'].includes(extname(file))) problems.push(`${file}: unexpected kind of file`);
+for (const file of files) if (!['.html', '.css', '.js', '.json', '.ico', '.png', '.svg', '.woff2', '.txt'].includes(extname(file))) problems.push(`${file}: unexpected kind of file`);
 for (const file of files.filter(f => /\.(html|css|js)$/.test(f))) for (const [, address] of read(file).matchAll(/(?:\b(?:href|src)=["']|url\(["']?|fetch\(["'`])(\/[^"'`)]*)/g)) problems.push(`${file}: ${address} is not relative`);
 
 /** A script and what it imports before it runs */
@@ -16,7 +16,9 @@ const withImports = (file: string, all = new Set<string>()): Set<string> => {
     if (!all.has(file)) { all.add(file); for (const [, next] of read(file).matchAll(/(?:from|import)\s*["']\.\/([^"']+)["']/g)) withImports(next, all); }
     return all;
 };
-const first = [...new Set([...withImports('main.js'), ...withImports('rom-worker.js')]), 'style.css', 'index.html'].reduce((sum, f) => sum + gzipSync(read(f)).length, 0) / 1024;
+const first = [...new Set([...withImports('main.js'), ...withImports('rom-worker.js')]), 'style.css', 'index.html', 'theme/theme.css', 'theme/theme.js', 'theme/early.js', 'theme/logo.svg'].reduce((sum, f) => sum + gzipSync(read(f)).length, 0) / 1024
+    // The fonts of an English page on a computer without Consolas; woff2 is packed already
+    + ['AtkinsonNext', 'GaiaLabsCutMono-BoldWide', 'GaiaLabsCutMono-Regular', 'JetBrainsMono'].reduce((sum, f) => sum + statSync(join(dist, `theme/fonts/${f}.woff2`)).size, 0) / 1024;
 if (first > 150) problems.push(`The page has ${first.toFixed(0)} KiB before the map; the limit is 150`);
 
 const { maps } = JSON.parse(read('maps/index.json'));

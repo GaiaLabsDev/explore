@@ -9,12 +9,13 @@
   "scripts": {
     "build": "node scripts/build.ts",
     "preview": "node scripts/preview.ts",
+    "theme": "node scripts/theme.ts",
     "type-check": "tsc --noEmit",
     "test": "node --test \"test/*.test.ts\"",
     "check": "npm run type-check && npm test && npm run build && node scripts/check.ts"
   },
   "devDependencies": {
-    "@gaialabs/core": "1.0.19",
+    "@gaialabs/core": "1.0.20",
     "@gaialabs/view": "0.1.0",
     "@types/node": "24.10.1",
     "markdown-it": "15.2.1",

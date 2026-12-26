@@ -20,15 +20,16 @@ export const where = (view: View, region: Region) => `Bank $${hex(snesBank(regio
 /** One line, for the hover card and screen readers */
 export const summary = (view: View, region: Region) => `${KINDS[region.kind].name}, ${sizeText(region.size)}${region.scene ? `, ${region.scene}` : ''}`;
 
-export function verdict({ info, match, sample }: View): { kind: '' | 'ok' | 'warn'; title: string; text: string } {
-    if (sample) return { kind: '', title: 'This is a sample', text: 'Made-up bytes with a made-up map, to try the controls. Open a ROM of your own to explore a game.' };
+/** @returns label: two words for the tag, tone: the look of its window in the theme */
+export function verdict({ info, match, sample }: View): { label: string; tone: '' | 'good' | 'warn'; title: string; text: string } {
+    if (sample) return { label: 'Sample', tone: '', title: 'This is a sample', text: 'Made-up bytes with a made-up map, to try the controls. Open a ROM of your own to explore a game.' };
     if (match) return {
-        kind: match.unfinished ? 'warn' : 'ok', title: match.title,
+        label: match.unfinished ? 'Unfinished map' : 'Exact match', tone: match.unfinished ? 'warn' : 'good', title: match.title,
         text: `An exact match${info.copier ? ', apart from a copier header of 512 bytes, which is left out here' : ''}. ${match.unfinished ? 'The map of this version is not finished, so many names and notes are missing.' : 'The map covers this ROM.'}`,
     };
-    if (!info.header) return { kind: 'warn', title: 'No SNES header found', text: 'This is probably not a SNES ROM, or its bytes are in a different order. The colors show how varied the bytes are.' };
+    if (!info.header) return { label: 'No map', tone: 'warn', title: 'No SNES header found', text: 'This is probably not a SNES ROM, or its bytes are in a different order. The colors show how varied the bytes are.' };
     return {
-        kind: info.header.sumOk ? '' : 'warn', title: 'GaiaLabs has no map of this ROM',
+        label: 'No map', tone: info.header.sumOk ? '' : 'warn', title: 'GaiaLabs has no map of this ROM',
         text: `${info.header.sumOk ? 'Its checksum is right, so the dump looks intact. It may be another game, region or revision.' : 'Its checksum is wrong: it was probably patched, or the dump is damaged.'} You can still see its header, its vectors and how varied its bytes are.`,
     };
 }
@@ -37,7 +38,7 @@ export function romPage(view: View): string {
     const { info, index, layout, fast, match, sample } = view, h = info.header, v = verdict(view), totals = index.totals(info.romSize, KINDS.length);
     const word = (n: number) => `$${hex(n, 4)}`;
     const shares = totals.map((bytes, kind) => ({ bytes, kind })).filter(t => t.bytes > 0).sort((a, b) => b.bytes - a.bytes), percent = (n: number) => { const p = n / info.romSize * 100; return p < .1 ? 'under 0.1%' : `${p.toFixed(1)}%`; };
-    return `<div class="verdict ${v.kind}"><h2 tabindex="-1">${esc(v.title)}</h2><p>${esc(v.text)}</p></div>
+    return `<div class="gl-window ${v.tone}"><strong>${v.label}</strong><h2 tabindex="-1">${esc(v.title)}</h2><p>${esc(v.text)}</p></div>
 ${facts([
         ['Header title', h ? esc(h.title) : 'Not found'], ['Layout', h ? `${h.mode}, ${h.fast ? 'fast' : 'slow'}` : 'Unknown'], ['Region and version', h ? `${h.country}, ${h.version}` : 'Unknown'],
         ['ROM size', sizeText(info.romSize)], ['Save memory', h ? h.save : 'Unknown'],
@@ -70,7 +71,7 @@ ${facts([
         ['What', LEVEL[region.level]], ['Size', sizeText(region.size)], ['SNES address', `<code>${snesAddress(region.start, layout, fast)}</code>`], ['Offset in the file', `<code>$${hex(region.start, 6)}</code> to <code>$${hex(region.end - 1, 6)}</code>${pieces > 1 ? `, in ${pieces} pieces` : ''}`],
         ...(region.group ? [['Group', esc(region.group)] as [string, string]] : []), ...(region.scene ? [['Scene', esc(region.scene)] as [string, string]] : []),
     ])}
-<div class="row-actions"><button type="button" data-fit>Zoom to it</button>${view.match ? '<button type="button" data-copy>Copy link</button>' : ''}</div>
+<div class="gl-actions"><button type="button" class="gl-button quiet small" data-fit>Zoom to it</button>${view.match ? '<button type="button" class="gl-button quiet small" data-copy>Copy link</button>' : ''}</div>
 <div id="look"></div>
 ${loading ? '<p class="fine">Loading the notes</p>' : own.length ? `<h3>What it is</h3><div class="note">${own.join('<hr>')}</div>` : view.sample ? '<p>In a game that GaiaLabs has mapped, this is where the notes about a region appear.</p>' : view.match ? `<p class="fine">Nobody has written a note about this ${region.level} yet.</p>` : ''}
 ${outer.map(a => `<details${own.length ? '' : ' open'}><summary>About ${esc(a.region.name)}, which holds it</summary><div class="note">${[a.notes.part, a.notes.block].filter(Boolean).join('<hr>')}</div></details>`).join('')}

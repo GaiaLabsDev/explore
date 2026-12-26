@@ -23,7 +23,7 @@ To see a map that is not merged yet, name your own folder:
 GAIA_GAMES=../gaia-games npm run build
 ```
 
-To try a change to `@gaialabs/core` or `@gaialabs/view` before its release, build gaia-kit next to this folder and link both:
+Both `@gaialabs/core` and `@gaialabs/view` come from npm. To try a change to one of them before its release, build gaia-kit next to this folder and link both:
 
 ```bash
 npm install --no-save --no-package-lock ../gaia-kit/packages/core ../gaia-kit/packages/view
@@ -36,6 +36,7 @@ Code that shows a view format to people belongs in `@gaialabs/view`; its README 
 | `src/` | The page: `rom.ts` reads a ROM, `region-index.ts` says what is where, `grid.ts` and `stage.ts` draw it, `panel.ts` and `outline.ts` describe it, `main.ts` connects them |
 | `src/look/` | "Look inside": a worker unpacks and decodes a region with `@gaialabs/core`, `section.ts` shows it with `@gaialabs/view` as tiles, colors, maps, texts, sound and bytes |
 | `src/scene/` | The scene scripts of the Quintet games: which files a scene loads. After [gaia-mapper](https://github.com/Azarem/gaia-mapper). `Board` of `@gaialabs/view` makes pictures of them |
+| `theme/` | The look of all GaiaLabs sites, a copy. `npm run theme` takes over a newer one from GaiaLabsDev.github.io, next to this folder |
 | `scripts/` | The build. `lib/make-index.ts` turns a game folder into a region index and notes, with `@gaialabs/core` |
 | `spike/` | A test page, `/explore/spike/`, that compares two ways to draw 4 MiB and runs core in a worker |
 | `test/` | Tests on made-up bytes and a made-up map |
@@ -50,6 +51,14 @@ Code that shows a view format to people belongs in `@gaialabs/view`; its README 
 - **Addresses are relative**, so the same build works at any path.
 - **Matched ROMs** are remembered by their SHA-1 in `localStorage`, under `gaialabs-verified-roms`, the list that the other GaiaLabs tools use.
 - **The stage is plain Canvas 2D.** The spike measured no gain from WebGL for this view.
+
+## The look
+
+Colors, fonts, buttons, tags, windows and the map cursor come from `theme/`; when to use what is in the style guide of the main site, `/design/`. `src/style.css` holds the layout only. `test/theme.test.ts` checks that it has no colors of its own and that the kinds of data have the same colors as on the main site.
+
+- The map, and what lies on it, is navy in every theme (`gl-deep`). The details follow the theme.
+- The theme is chosen under "Colors". Without a choice it follows the computer. The choice is a cookie with the name of the theme, which the GaiaLabs sites on the same address share.
+- One gold button per view: the next step. The others are `quiet`.
 
 ## Rules
 

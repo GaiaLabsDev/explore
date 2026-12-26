@@ -16,10 +16,16 @@ interface Events {
 /** Scales from which single bytes are written out, and from which a name fits above the digits */
 export const HEX = 24;
 const NAMES_OVER_HEX = 40;
-const MAX_SCALE = 48, BACK = '#07203a', FONT = '"Segoe UI",system-ui,-apple-system,Roboto,sans-serif', MONO = 'ui-monospace,"Cascadia Code",Consolas,monospace';
-const TAG = 'rgba(4,18,34,.82)', DARK = new Set(['raw', 'binary', 'filler']);
-const VARIETY: [number, number, number][] = [[27, 76, 122], [23, 167, 123], [10, 159, 238], [255, 198, 26]];
+const MAX_SCALE = 48, BACK = '#07294a', INK = '#050f1c', LIGHT = '#eaf3fb', GOLD = '#ffc61a';   // navy, scrim, ink and gold of the theme. The map is navy in every theme
+/** The fonts of the theme: --gl-copy for names, --gl-label for bank numbers, --gl-code for bytes */
+const FONT = '"Atkinson Hyperlegible Next","Segoe UI",system-ui,sans-serif', LABEL = '"GaiaLabs Cut Mono",ui-monospace,Consolas,monospace', MONO = 'Consolas,"GaiaLabs Code",ui-monospace,monospace';
+const TAG = 'rgba(5,15,28,.85)';
+/** Colors of the other layer, from blank to random bytes */
+export const VARIETY = [{ name: 'Blank', color: '#1c4d7c' }, { name: 'Repeating', color: '#17a77b' }, { name: 'Mixed', color: '#0a86dd' }, { name: 'Dense, often packed data or sound', color: '#ffc61a' }];
 const rgb = (color: string) => [1, 3, 5].map(i => parseInt(color.slice(i, i + 2), 16));
+const SHADES = VARIETY.map(v => rgb(v.color));
+/** Whether white digits are easier to read than dark ones on a color of ImageData */
+const isDark = (color: number) => { const [r, g, b] = [0, 8, 16].map(s => ((color >> s & 255) / 255) ** 2.2); return .2126 * r + .7152 * g + .0722 * b < .19; };
 const pack = (r: number, g: number, b: number) => (0xFF000000 | b << 16 | g << 8 | r) >>> 0;
 
 /** Second signal beside the color: 1 where the pattern of a kind is darker */
@@ -63,6 +69,8 @@ export class Stage {
             for (let v = 0; v < 512; v++) { const light = (.62 + (v & 255) / 255 * .38) * (v > 255 ? .68 : 1); this.#colors[kind * 512 + v] = pack(r * light, g * light, b * light); }
         });
         new ResizeObserver(() => this.#resize()).observe(canvas);
+        // A canvas does not wait for fonts: draw again once they are here
+        Promise.all([`12px ${FONT}`, `600 12px ${FONT}`, `12px ${LABEL}`, `12px ${MONO}`].map(f => document.fonts.load(f))).then(() => { this.#widths.clear(); this.draw(); }, () => { /* the fonts of the system stay */ });
         this.#pointers();
     }
 
@@ -156,21 +164,23 @@ export class Stage {
         requestAnimationFrame(() => { this.#dirty = false; this.#paint(); });
     }
 
+    #kindColor(kind: number, inBank: number, byte: number) { return this.#colors[kind * 512 + (this.patterns && inPattern(kind, inBank % ROW, inBank / ROW | 0) ? 256 : 0) + byte]; }
+    #varietyColor(at: number) {
+        const { rom, variety } = this.#scene!, v = variety[at >> 8] / 255 * 3, i = Math.min(2, Math.floor(v)), f = v - i, light = .7 + rom[at] / 255 * .3, [a, b] = [SHADES[i], SHADES[i + 1]];
+        return pack((a[0] + (b[0] - a[0]) * f) * light, (a[1] + (b[1] - a[1]) * f) * light, (a[2] + (b[2] - a[2]) * f) * light);
+    }
     /** The bytes of one bank as a picture, one pixel per byte */
     #tile(bank: number): HTMLCanvasElement {
         const known = this.#tiles[bank];
         if (known) return known;
-        const { rom, variety, index } = this.#scene!, { bankSize, tileHeight } = this.grid, start = bank * bankSize, end = Math.min(start + bankSize, rom.length);
+        const { rom, index } = this.#scene!, { bankSize, tileHeight } = this.grid, start = bank * bankSize, end = Math.min(start + bankSize, rom.length);
         const tile = document.createElement('canvas'), image = new ImageData(ROW, tileHeight), out = new Uint32Array(image.data.buffer);
         tile.width = ROW; tile.height = tileHeight;
         if (this.layer === 'variety' || !index) {
-            for (let at = start; at < end; at++) {
-                const v = variety[at >> 8] / 255 * 3, i = Math.min(2, Math.floor(v)), f = v - i, light = .7 + rom[at] / 255 * .3, [a, b] = [VARIETY[i], VARIETY[i + 1]];
-                out[at - start] = pack((a[0] + (b[0] - a[0]) * f) * light, (a[1] + (b[1] - a[1]) * f) * light, (a[2] + (b[2] - a[2]) * f) * light);
-            }
+            for (let at = start; at < end; at++) out[at - start] = this.#varietyColor(at);
         } else {
             const paint = (from: number, to: number, kind: number) => {
-                for (let at = from; at < to; at++) { const i = at - start, dark = this.patterns && inPattern(kind, i % ROW, i / ROW | 0); out[i] = this.#colors[kind * 512 + (dark ? 256 : 0) + rom[at]]; }
+                for (let at = from; at < to; at++) out[at - start] = this.#kindColor(kind, at - start, rom[at]);
             };
             paint(start, end, 0);
             this.#each(index.pieces, start, end, p => paint(Math.max(start, p.start), Math.min(end, p.end), p.region.kind));
@@ -198,7 +208,7 @@ export class Stage {
         const room = right - left - 8;
         if (width > room) { text = `${text.slice(0, Math.max(1, Math.floor(text.length * room / width) - 1))}…`; width = Math.min(room, width); }
         g.fillStyle = TAG; g.fillRect(left + 1, top + 1, width + 7, 15);
-        g.fillStyle = '#fff'; g.fillText(text, left + 4, top + 12);
+        g.fillStyle = LIGHT; g.fillText(text, left + 4, top + 12);
     }
 
     #paint() {
@@ -218,16 +228,16 @@ export class Stage {
         }
         if (scene.index) this.#regions(scene.index, seen);
         if (s >= HEX) this.#bytes(scene, seen);
-        g.font = `600 ${Math.max(10, Math.min(15, HEAD * s * .75))}px ${FONT}`; g.fillStyle = '#d6e6f4';
+        g.font = `${Math.max(11, Math.min(17, HEAD * s * .85))}px ${LABEL}`; g.fillStyle = LIGHT;
         const small = HEAD * s < 9;   // no room above the tile, so the number goes on it
         if (!small || size >= 30) for (const bank of seen) {
             const tile = grid.tile(bank), text = `$${hex(snesBank(bank * grid.bankSize, scene.layout, scene.fast), 2)}`, px = Math.max(2, (tile.x - this.#x) * s), py = (tile.y - this.#y) * s;
-            if (small) { g.fillStyle = TAG; g.fillRect(px, py, 23, 13); g.fillStyle = '#d6e6f4'; g.fillText(text, px + 2, py + 10); } else g.fillText(text, px, py - 4);
+            if (small) { g.fillStyle = TAG; g.fillRect(px, py, 23, 13); g.fillStyle = LIGHT; g.fillText(text, px + 2, py + 10); } else g.fillText(text, px, py - 4);
         }
-        for (const [region, color, line] of [[this.hovered, '#fff', 1.5], [this.selected, '#ffc61a', 3]] as const) if (region) {
+        for (const [region, color, line] of [[this.hovered, '#fff', 1.5], [this.selected, GOLD, 3]] as const) if (region) {
             g.beginPath();
             for (const [a, b] of region.ranges) this.#path(a, b);
-            g.lineJoin = 'round'; g.strokeStyle = '#041222'; g.lineWidth = line + 3; g.stroke(); g.strokeStyle = color; g.lineWidth = line; g.stroke();
+            g.lineJoin = 'miter'; g.strokeStyle = INK; g.lineWidth = line + 3; g.stroke(); g.strokeStyle = color; g.lineWidth = line; g.stroke();
         }
         if (this.selected) this.#tag(this.selected);
     }
@@ -237,7 +247,7 @@ export class Stage {
         const width = (g.font = `600 13px ${FONT}`, g.measureText(region.name).width) + 12, px = (x - this.#x) * s, py = (y - this.#y) * s;
         if (px > this.#w || px < -ROW * s || py < 0 || py > this.#h) return;
         const left = Math.max(2, Math.min(px, this.#w - width - 2)), top = py >= 24 ? py - 23 : py + s + 4;
-        g.fillStyle = '#ffc61a'; g.fillRect(left, top, width, 20); g.fillStyle = '#041222'; g.fillText(region.name, left + 6, top + 14.5);
+        g.fillStyle = GOLD; g.fillRect(left, top, width, 20); g.fillStyle = INK; g.fillText(region.name, left + 6, top + 14.5);
     }
     #regions(index: RegionIndex, banks: number[]) {
         const g = this.#g, s = this.#scale, { bankSize } = this.grid;
@@ -250,11 +260,11 @@ export class Stage {
         if (s >= 3) {
             g.beginPath();
             for (const [a, b] of spans) this.#each(index.labels, a, b, l => this.#path(l.start, l.end));
-            g.strokeStyle = 'rgba(4,18,34,.4)'; g.lineWidth = 1; g.stroke();
+            g.strokeStyle = 'rgba(5,15,28,.4)'; g.lineWidth = 1; g.stroke();
         }
         g.beginPath();
         for (const [a, b] of spans) this.#each(index.pieces, a, b, p => this.#path(p.start, p.end));
-        g.strokeStyle = 'rgba(4,18,34,.85)'; g.lineWidth = Math.min(2, Math.max(.6, s * .6)); g.stroke();
+        g.strokeStyle = 'rgba(5,15,28,.85)'; g.lineWidth = Math.min(2, Math.max(.6, s * .6)); g.stroke();
         if (s >= HEX && s < NAMES_OVER_HEX) return;
         g.font = `12px ${FONT}`;
         for (const [a, b] of spans) {
@@ -263,7 +273,7 @@ export class Stage {
             if (s >= 3) this.#each(index.labels, a, b, l => this.#name(l, l.name, bank, bank + bankSize));
         }
     }
-    #bytes({ rom, variety, index }: Scene, banks: number[]) {
+    #bytes({ rom, index }: Scene, banks: number[]) {
         const g = this.#g, s = this.#scale;
         g.font = `${Math.floor(s * .52)}px ${MONO}`; g.textAlign = 'center'; g.textBaseline = 'middle';
         const kinds = this.layer === 'kind' ? index : undefined;
@@ -273,8 +283,8 @@ export class Stage {
                 for (let dx = Math.max(0, Math.floor(this.#x - x)); dx < Math.min(ROW, this.#x + this.#w / s - x); dx++) {
                     const at = bank * this.grid.bankSize + dy * ROW + dx;
                     if (at >= rom.length) continue;
-                    const dark = kinds ? DARK.has(KINDS[kinds.at(at, false)?.kind ?? 0].id) : variety[at >> 8] < 50;
-                    g.fillStyle = dark ? '#fff' : '#041222';
+                    const color = kinds ? this.#kindColor(kinds.at(at, false)?.kind ?? 0, dy * ROW + dx, rom[at]) : this.#varietyColor(at);
+                    g.fillStyle = isDark(color) ? '#fff' : INK;
                     g.fillText(hex(rom[at], 2), (x + dx + .5 - this.#x) * s, (y + dy + .5 - this.#y) * s);
                 }
         }

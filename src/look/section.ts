@@ -35,8 +35,8 @@ export class LookSection {
         const el = this.element; el.className = 'look'; el.setAttribute('aria-label', `Inside ${region.name}`);
         const id = kindName(region), mapped = !!map.match, tiles = !this.#spec && id !== 'filler' && region.level !== 'label';
         el.innerHTML = `<div data-part="view"></div><div data-part="sound"></div><div data-part="texts"></div>
-${tiles ? `<p data-part="offer"><button type="button" data-look="raw">Show the bytes as tiles</button></p>` : ''}
-<details data-part="bytes"><summary>Bytes</summary><p class="fine">As they are in the ROM${region.type && map.index.file.packed.includes(region.type) ? ', still packed' : ''}. Each line starts with its SNES address.</p><pre tabindex="0" aria-label="Bytes of ${esc(region.name)}"></pre><button type="button" data-look="more">Show more bytes</button></details>`;
+${tiles ? `<p data-part="offer"><button type="button" class="gl-button quiet small" data-look="raw">Show the bytes as tiles</button></p>` : ''}
+<details data-part="bytes"><summary>Bytes</summary><p class="fine">As they are in the ROM${region.type && map.index.file.packed.includes(region.type) ? ', still packed' : ''}. Each line starts with its SNES address.</p><pre tabindex="0" aria-label="Bytes of ${esc(region.name)}"></pre><button type="button" class="gl-button quiet small" data-look="more">Show more bytes</button></details>`;
         el.addEventListener('change', e => this.#change(e.target as HTMLInputElement | HTMLSelectElement));
         el.addEventListener('input', e => { const t = e.target as HTMLInputElement; if (t.dataset.look === 'tile' || t.dataset.look === 'cell') this.#inspect(Number(t.value)); });
         el.addEventListener('click', e => this.#click(e));
@@ -215,9 +215,9 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
         const { pcm, blocks } = sound, rates = [32000, 16000, 11025, 8000], seconds = (rate: number) => (pcm.length / rate).toFixed(2);
         this.#ready(part, `<h3>Sound</h3><p class="fine">A BRR sample: ${plural(blocks, 'block')} of 9 bytes, ${plural(pcm.length, 'sample')}. The ROM does not store a pitch with it: each song or effect chooses one.</p>
 <canvas class="wave" width="720" height="120" role="img" aria-label="Waveform of ${esc(this.region.name)}"></canvas>
-<div class="fields"><button type="button" data-look="play">Play</button>${field('Speed', select('rate', rates.map(r => option(String(r), `${r.toLocaleString('en')} Hz, ${seconds(r)} s`, r === 16000)).join('')))}</div>`);
+<div class="fields"><button type="button" class="gl-button sea small" data-look="play">Play</button>${field('Speed', select('rate', rates.map(r => option(String(r), `${r.toLocaleString('en')} Hz, ${seconds(r)} s`, r === 16000)).join('')))}</div>`);
         const g = part.querySelector('canvas')!.getContext('2d')!;
-        g.fillStyle = getComputedStyle(this.element).getPropertyValue('--link') || '#0a9fee';
+        g.fillStyle = getComputedStyle(this.element).getPropertyValue('--gl-link') || '#0a86dd';
         waveform(pcm, 720).forEach(({ low, high }, x) => g.fillRect(x, 60 - high * 60, 1, Math.max(1, (high - low) * 60)));
     }
     #stop() { try { this.#audio?.node.stop(); this.#audio?.context.close(); } catch { /* it has ended */ } this.#audio = undefined; }

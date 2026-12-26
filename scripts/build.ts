@@ -68,6 +68,7 @@ await Promise.all([
     ...Object.entries(codes).map(([name, file]) => bundle({ [name]: file }, dist)),
     bundle({ spike: 'spike/spike.ts', 'core-worker': 'spike/core-worker.ts' }, join(dist, 'spike')),
 ]);
-for (const file of ['index.html', 'style.css', 'favicon.ico', 'favicon-32x32.png']) cpSync(join(root, 'src', file), join(dist, file));
+for (const file of ['index.html', 'style.css']) cpSync(join(root, 'src', file), join(dist, file));
+cpSync(join(root, 'theme'), join(dist, 'theme'), { recursive: true, filter: file => !file.endsWith('README.md') });
 cpSync(join(root, 'spike/index.html'), join(dist, 'spike/index.html'));
 write('spike/iog-files.json', gameFiles(join(games.dir, 'games/iog'), 'us'));

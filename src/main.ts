@@ -8,7 +8,7 @@ import { esc, regionHref, regionPage, romPage, summary, verdict, where, type Map
 import { INDEX_FORMAT, RegionIndex, indexBefore, type IndexFile, type Region, type Row } from './region-index.ts';
 import { inspect, type Problem, type RomInfo } from './rom.ts';
 import { sample } from './sample.ts';
-import { HEX, Stage, type Layer } from './stage.ts';
+import { HEX, Stage, VARIETY, type Layer } from './stage.ts';
 
 /** The list the ROM check page and other GaiaLabs tools on this origin read too */
 const VERIFIED = 'gaialabs-verified-roms';
@@ -170,8 +170,8 @@ function show(next: View, bytes: Uint8Array<ArrayBuffer>) {
     $<HTMLSelectElement>('layer').querySelector('option')!.disabled = layer === 'variety';
     const badge = verdict(next);
     $('title').textContent = next.sample ? '' : next.match?.title ?? next.info.header?.title ?? next.info.name;
-    $('badge').textContent = next.sample ? '' : next.match ? next.match.unfinished ? 'Unfinished map' : 'Exact match' : 'No map';
-    $('badge').className = `tag ${badge.kind}`;
+    $('badge').textContent = next.sample ? '' : badge.label;
+    $('badge').className = `gl-tag ${badge.tone === 'good' ? 'ok' : badge.tone === 'warn' ? 'open' : ''}`;
     legend();
     setSheet(next.sample ? 'peek' : 'half');
     stage.show({ rom: bytes, variety: next.info.variety, layout: next.layout, fast: next.fast, index: next.index });
@@ -251,9 +251,8 @@ results.addEventListener('click', e => { const li = (e.target as HTMLElement).cl
 
 // ---- Controls ----
 function legend() {
-    const variety = [['#1b4c7a', 'Blank'], ['#17a77b', 'Repeating'], ['#0a9fee', 'Mixed'], ['#ffc61a', 'Dense, often packed data or sound']];
     const used = new Set(view!.index.pieces.map(p => p.region.kind));
-    $('legend').innerHTML = (stage.layer === 'variety' ? variety : KINDS.filter((_, i) => used.has(i) || (i === 0 && !view!.sample)).map(k => [k.color, k.name])).map(([color, name]) => `<li><i class="swatch" style="background:${color}"></i>${name}</li>`).join('');
+    $('legend').innerHTML = (stage.layer === 'variety' ? VARIETY : KINDS.filter((_, i) => used.has(i) || (i === 0 && !view!.sample))).map(({ color, name }) => `<li><i class="swatch" style="background:${color}"></i>${name}</li>`).join('');
 }
 $<HTMLSelectElement>('layer').addEventListener('change', e => { stage.layer = (e.target as HTMLSelectElement).value as Layer; stage.repaint(); legend(); });
 const patterns = $<HTMLInputElement>('patterns');
@@ -284,7 +283,7 @@ $('tabs').addEventListener('keydown', e => {
 
 const help = $<HTMLDialogElement>('help');
 $('ask').addEventListener('click', () => help.showModal());
-const fullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else page.requestFullscreen?.().catch(() => { }); };
+const fullscreen = () => { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.().catch(() => { }); };
 $('full').addEventListener('click', fullscreen);
 $('full').hidden = !document.fullscreenEnabled;
 $('hide').addEventListener('click', () => { const off = page.classList.toggle('wide'); $('hide').ariaPressed = String(off); });
