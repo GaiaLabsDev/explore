@@ -15,6 +15,7 @@
   },
   "devDependencies": {
     "@gaialabs/core": "1.0.19",
+    "@gaialabs/view": "0.1.0",
     "@types/node": "24.10.1",
     "markdown-it": "15.2.1",
     "rolldown": "1.6.0",

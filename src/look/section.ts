@@ -1,14 +1,13 @@
 // "Look inside" in the details panel: the pixels, colors, maps, texts, sounds and bytes of a region.
 // Whatever a canvas shows is also there as text or as a control with a name, for screen readers and for programs that read the page.
+import { Board, cellOf, greys, paintNumbers, paintTiles, partsOf, tileRows, toFloats, waveform, type Colors, type Picture, type Token } from '@gaialabs/view';
 import { hex, snesAddress } from '../address.ts';
 import { KINDS } from '../kinds.ts';
 import { esc, regionHref, sizeText, type View as MapView } from '../panel.ts';
 import type { Region } from '../region-index.ts';
-import { Board, cellOf, partsOf } from '../scene/board.ts';
 import { scenesOf, type Scene } from '../scene/commands.ts';
-import { greys, paintNumbers, paintTiles, tileRows, type Colors, type Picture } from '../scene/draw.ts';
 import type { Look } from './client.ts';
-import type { Decoded, IndexedImageView, PaletteView, Scan, Source, Text, TilemapView, Token, ViewSpec } from './types.ts';
+import type { Decoded, IndexedImageView, PaletteView, Scan, Source, Text, TilemapView, ViewSpec } from './types.ts';
 
 const PICKS = 'gaialabs-explore-palettes', MAX_RAW = 0x20000, HEX_STEP = 1024;
 const kindName = (r: Region) => KINDS[r.kind].id;
@@ -217,17 +216,17 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
         this.#ready(part, `<h3>Sound</h3><p class="fine">A BRR sample: ${plural(blocks, 'block')} of 9 bytes, ${plural(pcm.length, 'sample')}. The ROM does not store a pitch with it: each song or effect chooses one.</p>
 <canvas class="wave" width="720" height="120" role="img" aria-label="Waveform of ${esc(this.region.name)}"></canvas>
 <div class="fields"><button type="button" data-look="play">Play</button>${field('Speed', select('rate', rates.map(r => option(String(r), `${r.toLocaleString('en')} Hz, ${seconds(r)} s`, r === 16000)).join('')))}</div>`);
-        const g = part.querySelector('canvas')!.getContext('2d')!, step = pcm.length / 720;
+        const g = part.querySelector('canvas')!.getContext('2d')!;
         g.fillStyle = getComputedStyle(this.element).getPropertyValue('--link') || '#0a9fee';
-        for (let x = 0; x < 720; x++) { let low = 0, high = 0; for (let i = Math.floor(x * step); i < (x + 1) * step && i < pcm.length; i++) { low = Math.min(low, pcm[i]); high = Math.max(high, pcm[i]); } g.fillRect(x, 60 - high / 546, 1, Math.max(1, (high - low) / 546)); }
+        waveform(pcm, 720).forEach(({ low, high }, x) => g.fillRect(x, 60 - high * 60, 1, Math.max(1, (high - low) * 60)));
     }
     #stop() { try { this.#audio?.node.stop(); this.#audio?.context.close(); } catch { /* it has ended */ } this.#audio = undefined; }
     async #play(button: HTMLButtonElement) {
         if (this.#audio) return this.#stop();
         const sound = await this.#look.sound(this.#source);
         if (!sound) return;
-        const context = new AudioContext(), rate = Number(this.element.querySelector<HTMLSelectElement>('[data-look=rate]')!.value), buffer = context.createBuffer(1, sound.pcm.length, rate), data = buffer.getChannelData(0), node = context.createBufferSource();
-        sound.pcm.forEach((v, i) => { data[i] = v / 32768; });
+        const context = new AudioContext(), rate = Number(this.element.querySelector<HTMLSelectElement>('[data-look=rate]')!.value), buffer = context.createBuffer(1, sound.pcm.length, rate), node = context.createBufferSource();
+        buffer.copyToChannel(toFloats(sound.pcm), 0);
         node.buffer = buffer; node.connect(context.destination);
         node.onended = () => { button.textContent = 'Play'; if (this.#audio?.node === node) this.#stop(); };
         this.#audio = { context, node }; button.textContent = 'Stop'; node.start();

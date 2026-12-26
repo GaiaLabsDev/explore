@@ -1,14 +1,13 @@
 // The scene scripts of the Quintet games: which tiles, colors, metatiles and maps a scene loads.
-// After the scene loader of gaia-mapper (src/data/scene-loader.ts). This folder knows nothing of the page or of the explorer,
-// so that both projects can share it as a library later. Checked against the engines of Illusion of Gaia, Soul Blazer and Robotrek.
+// After the scene loader of gaia-mapper (src/data/scene-loader.ts). Checked against the engines of Illusion of Gaia, Soul Blazer
+// and Robotrek. What a scene loads is shown by Board of @gaialabs/view; this file knows the commands of the games, so it is not there.
+import type { Load, Scene as Loaded } from '@gaialabs/view';
 
-/** A command that loads a file. Units: 16 tiles, 1 color, 8 metatiles. `layers`: 1, 2 or both (3) */
-export interface Load { kind: 'tiles' | 'palette' | 'blocks' | 'map'; file: number; from: number; to: number; dest: number; layers: number; /** The tiles are for sprites or a text layer, not for the background */ aside?: boolean }
 export type Step = Load | { kind: 'label' | 'jump' | 'display'; id: number } | { kind: 'branch'; flag: number; id: number };
 /** What the ROM has for a scene */
 export interface SceneScript { at: number; name: string; steps: Step[] }
 /** What a scene loads once its script has run, with the files it shares with other scenes */
-export interface Scene { at: number; name: string; loads: Load[]; /** The game adds 256 to the tile numbers of layer 2 */ shifted: boolean }
+export interface Scene extends Loaded { at: number; name: string }
 
 const LOADS: Record<string, Load['kind']> = { bitmap: 'tiles', graphics: 'tiles', palette: 'palette', tileset: 'blocks', tilemap: 'map' };
 /** Reads a command as core parses it: a name, and parts with a value or the location of a file */

@@ -23,11 +23,19 @@ To see a map that is not merged yet, name your own folder:
 GAIA_GAMES=../gaia-games npm run build
 ```
 
+To try a change to `@gaialabs/core` or `@gaialabs/view` before its release, build gaia-kit next to this folder and link both:
+
+```bash
+npm install --no-save --no-package-lock ../gaia-kit/packages/core ../gaia-kit/packages/view
+```
+
+Code that shows a view format to people belongs in `@gaialabs/view`; its README has the full division. What is here is the page.
+
 | Folder | What it holds |
 |---|---|
 | `src/` | The page: `rom.ts` reads a ROM, `region-index.ts` says what is where, `grid.ts` and `stage.ts` draw it, `panel.ts` and `outline.ts` describe it, `main.ts` connects them |
-| `src/look/` | "Look inside": a worker unpacks and decodes a region with `@gaialabs/core`, `section.ts` shows it as tiles, colors, maps, texts, sound and bytes |
-| `src/scene/` | What a scene of the Quintet games loads, and how its tiles, colors, metatiles and maps fit together. After [gaia-mapper](https://github.com/Azarem/gaia-mapper); it imports nothing of the page, so that it can become a library for both |
+| `src/look/` | "Look inside": a worker unpacks and decodes a region with `@gaialabs/core`, `section.ts` shows it with `@gaialabs/view` as tiles, colors, maps, texts, sound and bytes |
+| `src/scene/` | The scene scripts of the Quintet games: which files a scene loads. After [gaia-mapper](https://github.com/Azarem/gaia-mapper). `Board` of `@gaialabs/view` makes pictures of them |
 | `scripts/` | The build. `lib/make-index.ts` turns a game folder into a region index and notes, with `@gaialabs/core` |
 | `spike/` | A test page, `/explore/spike/`, that compares two ways to draw 4 MiB and runs core in a worker |
 | `test/` | Tests on made-up bytes and a made-up map |
