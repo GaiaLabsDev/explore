@@ -16,7 +16,7 @@ export async function forgetScans(sha1?: string): Promise<void> {
 }
 
 /** Raise it when a scan holds something else than before, so that stored ones are made again */
-export const SCAN_FORMAT = 2;
+export const SCAN_FORMAT = 3;
 
 export class Look {
     readonly #start: () => Start; readonly #key: string;

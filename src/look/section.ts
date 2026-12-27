@@ -1,16 +1,16 @@
 // "Look inside" in the details panel: the pixels, colors, maps, texts, sounds and bytes of a region.
 // Whatever a canvas shows is also there as text or as a control with a name, for screen readers and for programs that read the page.
-import { Board, cellOf, greys, paintNumbers, paintTiles, partsOf, tileRows, toFloats, waveform, type Colors, type Picture, type Token } from '@gaialabs/view';
+import { Board, cellOf, greys, paintNumbers, paintTiles, partsOf, seasoned, tileRows, toFloats, waveform, type Colors, type Picture, type Seasoning, type TilePalette, type Token } from '@gaialabs/view';
 import { hex, snesAddress } from '../address.ts';
 import { KINDS } from '../kinds.ts';
 import { esc, regionHref, sizeText, type View as MapView } from '../panel.ts';
 import type { Region } from '../region-index.ts';
 import { Song } from '../music/output.ts';
-import { scenesOf, type Scene } from '../scene/commands.ts';
+import { framesOf, scenesOf, type Scene } from '../scene/commands.ts';
 import type { Look } from './client.ts';
-import type { Decoded, IndexedImageView, PaletteView, Scan, Source, Text, TilemapView, ViewSpec } from './types.ts';
+import type { Decoded, IndexedImageView, PaletteView, Scan, Source, SpritesView, Text, TilemapView, ViewSpec } from './types.ts';
 
-const PICKS = 'gaialabs-explore-palettes', MAX_RAW = 0x20000, HEX_STEP = 1024;
+const PICKS = 'gaialabs-explore-palettes', MAX_RAW = 0x20000, MAX_SCENES = 60, HEX_STEP = 1024;
 const kindName = (r: Region) => KINDS[r.kind].id;
 const AUDIO = ['music', 'sound', 'spc'], NO_TEXT = [...AUDIO, 'filler', 'mixed', 'gfx', 'sprite', 'tileset', 'tilemap', 'screen', 'palette', 'header'];
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
@@ -19,9 +19,9 @@ const field = (label: string, control: string) => `<label class="field">${label}
 const select = (name: string, options: string) => `<select data-look="${name}">${options}</select>`;
 
 /** The view that the map gives a region, if any */
-export function specOf({ index: { file } }: MapView, region: Region): ViewSpec | undefined {
+export function specOf({ index: { file }, match }: MapView, region: Region): ViewSpec | undefined {
     if (region.level !== 'file') return;
-    return (Object.hasOwn(file.fileViews, region.name) ? file.fileViews[region.name] : file.views[region.type]) || undefined;
+    return (Object.hasOwn(file.fileViews, region.name) ? file.fileViews[region.name] : file.views[region.type]) || match && framesOf(match.game, region.type, region.name) || undefined;
 }
 
 export class LookSection {
@@ -30,7 +30,7 @@ export class LookSection {
     readonly #map: MapView; readonly #look: Look; readonly #rom: Uint8Array;
     readonly #spec?: ViewSpec;
     #raw = false; #zoom = 3; #decoded?: Decoded; #choice = ''; #row = 'auto'; #scale = 1; #hexShown = 0; #turn = 0;
-    #scenes: Scene[] = []; #board?: Board; #audio?: { context: AudioContext; node: AudioBufferSourceNode }; #song?: Song; #clock?: ReturnType<typeof setInterval>;
+    #scenes: Scene[] = []; #board?: Board; #seasonings: Seasoning[] = []; readonly #files = new Map<number, Decoded>(); #audio?: { context: AudioContext; node: AudioBufferSourceNode }; #song?: Song; #clock?: ReturnType<typeof setInterval>;
 
     constructor(map: MapView, region: Region, look: Look, rom: Uint8Array) {
         this.#map = map; this.region = region; this.#look = look; this.#rom = rom; this.#spec = specOf(map, region);
@@ -70,6 +70,8 @@ ${tiles ? `<p data-part="offer"><button type="button" class="gl-button quiet sma
             this.#decoded = decoded;
             const { view } = decoded;
             if (view.format === 'palette') return this.#ready(part, `<h3>Colors</h3>${paletteList(view)}`);
+            if (view.format === 'sample') return this.#ready(part, '');
+            if (view.format === 'sprites') return await this.#showSprites(view, own);
             this.#ready(part, this.#frame(view));
             this.#paint();   // at once in grey, or with the palette of the same place
             this.#inspect(0);
@@ -79,13 +81,46 @@ ${tiles ? `<p data-part="offer"><button type="button" class="gl-button quiet sma
             this.#scenes = scenesOf(scenes, this.region.start);
             if (!this.#scenes.length) return;
             // A scene table says nothing about the rows of text and other tiles with few colors: they stay readable in grey
-            if (!this.#picked() && (view.format === 'tilemap' || view.bpp === 4)) this.#choice = 'scene:0';
+            if (!this.#picked() && (view.format === 'tilemap' || view.bpp === 4)) this.#choice = view.format === 'tilemap' ? 'scene:0' : 'all';
             await this.#setBoard();
             if (own !== this.#turn) return;
+            // No scene names a tile of this sheet: the colors of one scene are the best there is
+            if (this.#choice === 'all' && !this.#seasonings.length) { this.#choice = 'scene:0'; await this.#setBoard(); if (own !== this.#turn) return; }
             this.#paint();
             this.#inspect(this.#at);
         } catch (e) { if (own === this.#turn) this.#ready(part, `<p class="fine">This could not be decoded: ${esc((e as Error).message)}</p>`); }
     }
+    /** The figures that a file of sprite frames makes. It has no pixels of its own: they come from a scene that loads it */
+    async #showSprites(view: SpritesView, own: number) {
+        const part = this.#part('view'), what = `${plural(view.drawings.length, 'figure')} in ${plural(view.animations.length, 'animation')}`;
+        this.#busy(part, `${what}. Looking for a scene that shows them`);
+        this.#scenes = scenesOf((await this.#look.scan()).scenes, this.region.start);
+        if (own !== this.#turn) return;
+        if (!this.#scenes.length) return this.#ready(part, `<h3>Figures</h3><p class="fine">${what}. The map does not say which tiles and colors belong to them.</p>`);
+        // Some sprite setups load no tiles or colors, as another one did it before them
+        this.#choice = `scene:${Math.max(0, this.#scenes.findIndex(s => ['tiles', 'palette'].every(kind => s.loads.some(l => l.kind === kind))))}`; this.#zoom = 2;
+        this.#ready(part, `<h3>Figures</h3><p class="fine" data-out="about"></p><div class="fields">${field('Colors', select('colors', this.#scenes.map((s, i) => option(`scene:${i}`, s.name, this.#choice === `scene:${i}`)).join('')))}${field('Size', select('zoom', [1, 2, 3, 4].map(z => option(String(z), `${z}×`, z === this.#zoom)).join('')))}</div>
+<div class="sheet" tabindex="0" role="group" aria-label="Picture, scrolls when it is large"><canvas role="img"></canvas><i hidden></i></div>`);
+        await this.#setBoard();
+        if (own === this.#turn) this.#paintSprites(view);
+    }
+    #paintSprites(view: SpritesView) {
+        const board = this.#board, canvas = this.element.querySelector('canvas');
+        if (!board || !canvas) return;
+        const { picture } = board.paintDrawings(this.region.start, view), gaps = board.missing.size, pieces = view.drawings.reduce((n, d) => n + d.pieces.length, 0);
+        const what = `${plural(view.drawings.length, 'figure')} in ${plural(view.animations.length, 'animation')}`, text = `${what}, made of ${plural(pieces, 'piece')} of 8 × 8 or 16 × 16 pixels, with the tiles and colors of this scene.`;
+        const empty = picture.data.every((v, i) => i % 4 !== 3 || !v);
+        this.element.querySelector('[data-out=about]')!.textContent = empty ? `${what}. This scene loads no tiles for them, so there is nothing to show.` : text + (gaps ? ` ${plural(gaps, 'tile')} that they use ${gaps === 1 ? 'is' : 'are'} not loaded by it and ${gaps === 1 ? 'stays' : 'stay'} empty.` : '');
+        canvas.parentElement!.hidden = empty;
+        this.#draw(canvas, picture);
+        canvas.setAttribute('aria-label', `${this.region.name} as a picture: ${text}`);
+        this.#zoomTo(canvas, this.#zoom);
+    }
+    #draw(canvas: HTMLCanvasElement, picture: Picture) {
+        canvas.width = picture.width; canvas.height = picture.height;
+        canvas.getContext('2d')!.putImageData(new ImageData(picture.data, picture.width, picture.height), 0, 0);
+    }
+    #zoomTo(canvas: HTMLCanvasElement, zoom: number) { canvas.style.width = `${canvas.width * this.#scale * zoom}px`; }
     #frame(view: IndexedImageView | TilemapView): string {
         const image = view.format === 'indexed-image', what = image ? 'Tiles' : this.#isBlocks() ? 'Metatiles' : 'Map';
         const zooms = [1, 2, 3, 4, 8].map(z => option(String(z), `${z}×`, z === this.#zoom)).join('');
@@ -104,39 +139,65 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
     get #key() { return `${this.#map.info.sha1}/${this.region.start}`; }
     #picked(): string | undefined { try { const v = JSON.parse(localStorage.getItem(PICKS) ?? '{}')[this.#key]; return typeof v === 'string' && (v === 'grey' || this.#map.index.named(v.slice(4))) ? v : undefined; } catch { return undefined; } }
     #remember() {
-        try { const all = JSON.parse(localStorage.getItem(PICKS) ?? '{}'); delete all[this.#key]; if (!this.#choice.startsWith('scene:')) all[this.#key] = this.#choice; localStorage.setItem(PICKS, JSON.stringify(all)); } catch { /* no storage: the choice lasts until the page closes */ }
+        try { const all = JSON.parse(localStorage.getItem(PICKS) ?? '{}'); delete all[this.#key]; if (!this.#choice.startsWith('scene:') && this.#choice !== 'all') all[this.#key] = this.#choice; localStorage.setItem(PICKS, JSON.stringify(all)); } catch { /* no storage: the choice lasts until the page closes */ }
     }
     #palettes(): Region[] { return this.#map.index.regions.filter(r => specOf(this.#map, r)?.codec === 'bgr555'); }
     #near(): string | undefined { const { group, scene } = this.region, p = this.#palettes().find(p => p.group === group && p.scene === scene && !!(scene || group)); return p && `pal:${p.name}`; }
 
     async #setBoard() {
-        this.#board = undefined;
-        const scene = this.#scenes[Number(this.#choice.slice(6))];
-        if (!this.#choice.startsWith('scene:') || !scene) return;
-        const views = new Map<number, Decoded>();
-        await Promise.all([...new Set(scene.loads.map(l => l.file))].map(async at => { const file = this.#fileAt(at); if (file && specOf(this.#map, file)) await this.#look.decode({ file: file.name }).then(d => views.set(at, d), () => { /* the scene is shown without it */ }); }));
-        this.#board = new Board(scene, views);
+        this.#board = undefined; this.#seasonings = [];
+        const view = this.#decoded?.view, own = this.#turn;
+        if (this.#choice === 'all' && view?.format === 'indexed-image') {
+            const known = new Set<number>(), found: Seasoning[] = [];
+            for (const scene of this.#scenes.slice(0, MAX_SCENES)) {
+                const s = (await this.#boardOf(scene, false)).seasoning(this.region.start);
+                if (own !== this.#turn || this.#choice !== 'all') return;
+                const before = known.size;
+                s.rows.forEach((row, tile) => { if (row !== undefined) known.add(tile); });
+                if (known.size > before) found.push(s);
+                if (known.size >= view.tile.count) break;
+            }
+            this.#seasonings = found;
+            return;
+        }
+        const choice = this.#choice, scene = this.#scenes[Number(choice.slice(6))];
+        if (!choice.startsWith('scene:') || !scene) return;
+        const board = await this.#boardOf(scene, true);
+        if (choice === this.#choice) this.#board = board;
+    }
+    async #boardOf(scene: Scene, maps: boolean): Promise<Board> {
+        const files = new Set(scene.loads.filter(l => maps || l.kind !== 'map').map(l => l.file));
+        await Promise.all([...files].map(async at => { const file = this.#files.has(at) ? undefined : this.#fileAt(at); if (file && specOf(this.#map, file)) await this.#look.decode({ file: file.name }).then(d => this.#files.set(at, d), () => { /* the scene is shown without it */ }); }));
+        return new Board(scene, this.#files);
     }
     async #paint() {
         const view = this.#decoded?.view, own = this.#turn;
-        if (!view || view.format === 'palette') return;
+        if (view?.format === 'sprites') return this.#paintSprites(view);
+        if (!view || view.format === 'palette' || view.format === 'sample') return;
+        if (view.format === 'indexed-image' && !view.tile.count) { this.#ready(this.#part('view'), '<p class="fine">The map says that this file is packed, but nothing comes out when it is unpacked. The bytes are below.</p>'); return; }
         const image = view.format === 'indexed-image', colors = this.element.querySelector<HTMLSelectElement>('[data-look=colors]')!, near = this.#near();
         const palettes = image ? this.#palettes() : [], group = (label: string, options: string) => options && `<optgroup label="${label}">${options}</optgroup>`;
-        colors.innerHTML = group('As the game loads it', this.#scenes.map((s, i) => option(`scene:${i}`, s.name, this.#choice === `scene:${i}`)).join(''))
+        colors.innerHTML = group('As the game loads it', (image && view.bpp === 4 && this.#scenes.length ? option('all', 'Each tile as the game uses it', this.#choice === 'all') : '') + this.#scenes.map((s, i) => option(`scene:${i}`, s.name, this.#choice === `scene:${i}`)).join(''))
             + (image ? option('grey', 'Grey', this.#choice === 'grey') : option('numbers', 'One color for each number', !this.#choice.startsWith('scene:')))
             + group('Palettes of the same place', palettes.filter(p => `pal:${p.name}` === near || p.group === this.region.group && p.scene === this.region.scene).map(p => option(`pal:${p.name}`, p.name, this.#choice === `pal:${p.name}`)).join(''))
             + group('Other palettes', palettes.filter(p => p.group !== this.region.group || p.scene !== this.region.scene).map(p => option(`pal:${p.name}`, p.name, this.#choice === `pal:${p.name}`)).join(''));
         let picture: Picture, how: string;
         if (image) {
-            let from: Colors = greys(view.bpp), row = (_: number) => 0, rows = 0;
+            let from: Colors = greys(view.bpp), row: TilePalette = () => 0, rows = 0;
             const size = 1 << view.bpp;
             how = this.#choice === 'grey' ? 'Shown in grey: the map does not say which palette belongs to these tiles, so pick one.' : '';
-            if (this.#board && this.#choice.startsWith('scene:')) {
-                const board = this.#board, used = view.bpp === 4 ? board.rowsFor(this.region.start) : [], known = used.some(r => r !== undefined), first = board.filled.findIndex(Boolean);
+            const across = view.width / view.tile.width, count = view.tile.count, share = (known: number) => known === count ? 'All tiles have the palette' : `${known.toLocaleString('en')} of ${plural(count, 'tile')} have the palette`, rest = (known: number) => known === count ? '' : ' The others have that of the nearest one, which is a guess.';
+            const all = this.#choice === 'all' ? seasoned(this.#seasonings, across, count) : undefined;
+            if (all) {
+                row = all.palette;
+                how = `${share(all.known)} that ${this.#seasonings.length === 1 ? 'the game gives them' : `the game gives them in ${this.#seasonings.length} scenes`}.${rest(all.known)}`;
+            } else if (this.#choice === 'all') how = 'No scene of the map says how the game colors these tiles.';
+            else if (this.#board && this.#choice.startsWith('scene:')) {
+                const board = this.#board, known = view.bpp === 4 ? seasoned([board.seasoning(this.region.start)], across, count) : undefined, first = board.filled.findIndex(Boolean);
                 from = { rgb: board.rgb }; rows = Math.max(1, 256 / size);
-                const guess = used.find(r => r !== undefined) ?? (view.bpp === 4 ? Math.max(0, board.isAside(this.region.start) && board.filled.findIndex((f, i) => !!f && i >= 128) >> 4 || first >> 4) : 0);
-                row = this.#row === 'auto' ? t => used[t] ?? guess : () => Number(this.#row);
-                how = first < 0 ? 'This scene loads no palette by itself.' : this.#row !== 'auto' ? 'With the colors of this scene.' : known ? 'With the colors of this scene. Each tile has the palette row that the metatiles give it; tiles that no metatile uses have the row of the first.' : 'With the colors of this scene. Its table does not say which palette row these tiles use, so the row is a guess.';
+                const guess = (view.bpp === 4 ? Math.max(0, board.isAside(this.region.start) && board.filled.findIndex((f, i) => !!f && i >= 128) >> 4 || first >> 4) : 0);
+                row = this.#row !== 'auto' ? () => Number(this.#row) : known ? known.palette : () => guess;
+                how = first < 0 ? 'This scene loads no palette by itself.' : this.#row !== 'auto' ? 'With the colors of this scene.' : known ? `With the colors of this scene. ${share(known.known)} row that its ${board.isAside(this.region.start) ? 'sprites' : 'metatiles'} give them.${rest(known.known)}` : 'With the colors of this scene. Its table does not say which palette row these tiles use, so the row is a guess.';
                 if (first < 0) from = greys(view.bpp), row = () => 0, rows = 0;
             } else if (this.#choice.startsWith('pal:')) {
                 const palette = await this.#look.decode({ file: this.#choice.slice(4) }).catch(() => undefined);
@@ -159,8 +220,7 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
             if (!missing && gaps) how += gaps === 1 ? ' One tile that it uses is not loaded by the script of the scene and stays empty.' : ` ${gaps} tiles that it uses are not loaded by the script of the scene and stay empty.`;
         } else { picture = paintNumbers(view, view.cell.width / 4 * 2); this.#scale = 1; how = 'Each number has a color of its own, because the map does not say which tiles belong to it.'; }
         const canvas = this.element.querySelector('canvas')!;
-        canvas.width = picture.width; canvas.height = picture.height;
-        canvas.getContext('2d')!.putImageData(new ImageData(picture.data, picture.width, picture.height), 0, 0);
+        this.#draw(canvas, picture);
         this.#cell = image ? { w: view.tile.width, h: view.tile.height } : { w: picture.width / view.width, h: picture.height / view.height };
         const { spec, bytes, packed } = this.#decoded!, count = image ? view.tile.count : view.count, size = image ? `${plural(count, 'tile')} of 8 × 8 pixels, ${this.#planar() ? `${view.bpp} bits per pixel in planes` : 'a byte per pixel (Mode 7)'}` : `${view.width} × ${view.height} cells of ${view.cell.width} × ${view.cell.height} pixels`;
         const clipped = this.#raw && this.region.size > MAX_RAW ? ` Only the first ${sizeText(MAX_RAW)} are shown.` : '';
@@ -171,8 +231,9 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
     #cell = { w: 8, h: 8 }; #at = 0;
     #across() { const v = this.#decoded!.view; return v.format === 'indexed-image' ? v.width / v.tile.width : v.format === 'tilemap' ? v.width : 1; }
     #resize() {
-        const canvas = this.element.querySelector('canvas')!, zoom = this.#zoom * (this.#decoded!.view.format === 'tilemap' && this.#cell.w >= 16 ? .5 : 1);
-        canvas.style.width = `${canvas.width * this.#scale * zoom}px`;
+        const canvas = this.element.querySelector('canvas')!;
+        this.#zoomTo(canvas, this.#zoom * (this.#decoded!.view.format === 'tilemap' && this.#cell.w >= 16 ? .5 : 1));
+        if (this.#decoded!.view.format === 'sprites') return;
         this.#mark();
     }
     #mark() {
@@ -183,7 +244,7 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
     /** What one tile or cell is made of, as text */
     #inspect(n: number) {
         const decoded = this.#decoded, view = decoded?.view, out = this.element.querySelector('[data-out=one]');
-        if (!view || !out || view.format === 'palette') return;
+        if (!view || !out || view.format !== 'indexed-image' && view.format !== 'tilemap') return;
         const count = view.format === 'indexed-image' ? view.tile.count : view.count;
         if (!Number.isInteger(n) || n < 0 || n >= count) { out.textContent = `There are ${count}, from 0 to ${count - 1}.`; return; }
         this.#at = n;
@@ -290,7 +351,7 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
         if (button?.dataset.look === 'more') this.#moreBytes();
         if (button?.dataset.look === 'play') this.#play(button);
         if (button?.dataset.look === 'song' || button?.dataset.look === 'again') this.#playSong(button.dataset.look === 'again');
-        if (t instanceof HTMLCanvasElement && t.closest('.sheet') && view && view.format !== 'palette') {
+        if (t instanceof HTMLCanvasElement && t.closest('.sheet') && (view?.format === 'indexed-image' || view?.format === 'tilemap')) {
             const box = t.getBoundingClientRect(), m = e as MouseEvent, x = Math.floor((m.clientX - box.left) / box.width * t.width / this.#cell.w), y = Math.floor((m.clientY - box.top) / box.height * t.height / this.#cell.h), n = y * this.#across() + x;
             const input = this.element.querySelector<HTMLInputElement>('[data-look=tile],[data-look=cell]')!;
             if (n <= Number(input.max)) { input.value = String(n); this.#inspect(n); }
