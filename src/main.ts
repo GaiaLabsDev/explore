@@ -484,6 +484,7 @@ function layout() {
 function cover() {
     stage.inset = !upright.matches || start.hidden === false ? 0 : panel.hidden || panel.dataset.height === 'full' ? Math.max(FOOT, pick.offsetHeight) : panel.offsetHeight;
     stage.right = upright.matches || panel.hidden || page.classList.contains('beside') ? 0 : panel.offsetWidth;
+    $('toast').style.setProperty('--covered', `${stage.right}px`);
     if (view) stage.draw();
 }
 function openDetails(tab: 'details' | 'tree' = 'details', focus = false, height: Sheet = 'half') {
