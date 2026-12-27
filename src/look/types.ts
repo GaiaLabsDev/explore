@@ -2,7 +2,7 @@
 import type { View, ViewSpec } from '@gaialabs/core';
 import type { Token } from '@gaialabs/view';
 import type { Scene } from '../scene/commands.ts';
-export type { View, ViewSpec, IndexedImageView, PaletteView, TilemapView } from '@gaialabs/core';
+export type { View, ViewSpec, IndexedImageView, PaletteView, SpritesView, TilemapView } from '@gaialabs/core';
 
 export interface Text { at: number; type: string; tokens: Token[] }
 

@@ -1,11 +1,12 @@
 // Reads what an analysis of core found: every text with its place, and the scene tables that say which files belong together.
 import { dictionaryOf, tokens } from '@gaialabs/view';
-import { runScripts, stepOf, type SceneScript } from '../scene/commands.ts';
+import { runScripts, SETUP_LISTS, setupOf, stepOf, type Scene, type SceneScript } from '../scene/commands.ts';
 import type { Scan, Text } from './types.ts';
 
 /** @param chunks what BlockReader.analyzeAndResolve returns, @param sceneName the name the map has for a scene number */
 export function scan(chunks: any[], sceneName: (id: number) => string | undefined, isShifted?: (display: number | undefined) => boolean): Scan {
-    const texts = new Map<number, Text>(), scripts: SceneScript[] = [], seen = new Set<object>(), words = new Map<object, (code: string) => string | undefined>();
+    const texts = new Map<number, Text>(), scripts: SceneScript[] = [], setups: Scene[] = [], lists: Record<string, number[]> = {}, seen = new Set<object>(), words = new Map<object, (code: string) => string | undefined>();
+    for (const chunk of chunks) for (const part of chunk.parts ?? []) if (SETUP_LISTS.includes(part.label)) lists[part.label] = (part.objList ?? []).flatMap((o: any) => o?.object ?? []).map((o: any) => o?.location);
     const walk = (o: any): void => {
         if (!o || typeof o !== 'object' || seen.has(o) || ArrayBuffer.isView(o)) return;
         seen.add(o);
@@ -15,6 +16,8 @@ export function scan(chunks: any[], sceneName: (id: number) => string | undefine
             return;
         }
         if (Array.isArray(o)) return o.forEach(walk);
+        const setup = setupOf(o, lists);
+        if (setup) return void setups.push(setup);
         if (Array.isArray(o.parts)) for (const list of o.parts) {
             const steps = Array.isArray(list) ? list.map(stepOf).filter(s => s !== undefined) : [];
             if (!steps.length) continue;
@@ -26,5 +29,5 @@ export function scan(chunks: any[], sceneName: (id: number) => string | undefine
         walk(o.object); walk(o.objList); walk(o.parts); walk(o.operands);
     };
     for (const chunk of chunks) for (const part of chunk.parts ?? []) walk(part.objList);
-    return { texts: [...texts.values()].sort((a, b) => a.at - b.at), scenes: runScripts(scripts, isShifted) };
+    return { texts: [...texts.values()].sort((a, b) => a.at - b.at), scenes: [...runScripts(scripts, isShifted), ...setups] };
 }

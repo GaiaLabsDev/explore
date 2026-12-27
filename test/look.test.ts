@@ -1,7 +1,7 @@
 // Looking inside regions, on made-up tables and texts. Pictures, colors and tokens are tested in @gaialabs/view.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runScripts, scenesOf, shiftedIn, stepOf, type Scene, type Step } from '../src/scene/commands.ts';
+import { framesOf, runScripts, scenesOf, setupOf, shiftedIn, stepOf, stripsOf, type Scene, type Step } from '../src/scene/commands.ts';
 import { scan } from '../src/look/scan.ts';
 import { clip, inRanges, tokensHtml } from '../src/look/section.ts';
 
@@ -53,3 +53,24 @@ test('scripts: the commands of each engine', () => {
 });
 
 test('clip keeps the first bytes of several ranges', () => assert.deepEqual(clip([[0, 10], [20, 40]], 15), [[0, 10], [20, 25]]));
+
+test('sprites: where a scene puts their tiles, and which page their frames use', () => {
+    const parts = (values: number[], location: number, more: number[] = []) => [...values.map(value => ({ value })), { location }, ...more.map(value => ({ value }))];
+    assert.equal((stepOf({ name: 'graphics', parts: parts([0, 16, 48], 9) }) as any).dest, 16);            // counted from the first tile for sprites
+    assert.equal((stepOf({ name: 'bitmap', parts: parts([0, 16, 16], 9, [1]) }) as any).dest, 16);
+    assert.deepEqual([[6132, 0], [0, 0, 0]].map(n => { const s = stepOf({ name: 'spritemap', parts: parts(n, 9) }) as any; return [s.kind, s.file, s.dest]; }), [['sprites', 9, 0], ['sprites', 9, 256]]);
+    assert.deepEqual([framesOf('iog', 'Spritemap', 'x'), framesOf('iog', 'Spritemap', 'spm_credits'), framesOf('rs1', 'Spritemap', 'x'), framesOf('iog', 'constructor', 'x')], [{ codec: 'sprite-frames', base: 0x4000 }, { codec: 'sprite-frames', base: 0x6000 }, undefined, undefined]);
+});
+
+test('a sprite setup: tiles go in strips of two rows, and the frames move along', () => {
+    assert.deepEqual(stripsOf(0, 0, 128), [[0, 256, 0]]);
+    assert.deepEqual(stripsOf(38, 166, 22), [[38, 48, 166], [54, 76, 182], [80, 92, 208]]);
+    const part = (name: string, ...parts: object[]) => [{ name, parts }], v = (value: number) => ({ value });
+    const setup = setupOf({ name: 'sprite-setup', location: 0x2DC58, parts: [part('sprite-spritemap', { location: 7 }, v(0xC1), v(1)), part('sprite-palette-listed', v(0x83), v(0x0C), v(0x0A02)), part('sprite-tiles-listed', v(0), v(8), v(0x88), v(3))] }, { sprite_palette_list: [100, 101], sprite_tile_list: [200, 201] })!;
+    assert.equal(setup.name, 'Sprite setup $02DC58');
+    assert.deepEqual(setup.loads, [
+        { kind: 'sprites', file: 7, from: 0, to: 0, dest: 16, layers: 0, rows: { to: 5 } },
+        { kind: 'palette', file: 101, from: 96, to: 112, dest: 208, layers: 0 },
+        { kind: 'tiles', file: 201, from: 0, to: 2, dest: 1, layers: 0, aside: true }]);
+    assert.equal(setupOf({ name: 'map-spawn', parts: [] }, {}), undefined);
+});

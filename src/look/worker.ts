@@ -3,7 +3,7 @@
 import * as core from '@gaialabs/core';
 import type { DbFile, DbFileType, DbRoot, ViewCodec } from '@gaialabs/core';
 import { findSetup, Player, RATE, readStream, type Setup } from '../music/player.ts';
-import { displayTable, shiftedIn } from '../scene/commands.ts';
+import { displayTable, framesOf, shiftedIn } from '../scene/commands.ts';
 import { scan } from './scan.ts';
 import type { Decoded, Music, Scan, Sound, Source, Start, ViewSpec } from './types.ts';
 
@@ -84,7 +84,7 @@ const jobs = {
     },
     async start(start: Start) { rom = start.rom; ready = load(start); await ready; },
     async decode({ source, spec }: { source: Source; spec?: ViewSpec }): Promise<Decoded> {
-        const game = await ready, { bytes, file, type } = bytesOf(game, source), use = spec ?? (file && type && core.viewOf(file, type));
+        const game = await ready, { bytes, file, type } = bytesOf(game, source), use = spec ?? (file && type && (core.viewOf(file, type) ?? framesOf(game!.id, file.type, file.name)));
         if (!use) throw new Error('This region has no view');
         return { view: core.decodeView(bytes, use, game?.codecs), spec: use, bytes, packed: !!file && !!(file.compressed ?? type!.compressed) };
     },

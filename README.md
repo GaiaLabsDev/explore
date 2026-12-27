@@ -52,7 +52,7 @@ Code that shows a view format to people belongs in `@gaialabs/view`; its README 
 - **The search** (`src/search.ts`) looks in names and scenes at once and in the notes as soon as they are loaded, which starts with the third letter. When nothing has a word, it takes the closest one that occurs and says so.
 - **The picture for shared links**, `preview.png`, is drawn at build time from the maps. Its address in `index.html` is the one that is not relative, because the sites that show it ask for that: change it when the page moves.
 - **Pictures are decoded on demand.** The map says how to show a file (`view`, guide 10 of core). Codecs of one game are in its `types/` folder in gaia-games and are bundled to `dist/maps/<game>/code.js`.
-- **Colors come from the scene scripts** of the ROM where the game has them. Where a palette is a guess, the page says so.
+- **Colors come from the scene scripts** of the ROM where the game has them. Where a palette is a guess, the page says so. A sheet of tiles is colored tile by tile: the metatiles and sprite frames of all scenes that load it say which palette row each tile has (`seasoned` in `@gaialabs/view`). `src/scene/commands.ts` knows which command of which game loads what.
 - **The first look into a ROM** reads all its texts and scenes, which takes seconds. The result is kept in IndexedDB, on the device.
 - **Links** are `#game/region/name`, or `#game/region/@offset` in hexadecimal. They hold no ROM data.
 - **Addresses are relative**, so the same build works at any path.
