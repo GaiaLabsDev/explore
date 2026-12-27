@@ -34,10 +34,11 @@ export function verdict({ info, match, sample }: View): { label: string; tone: '
     };
 }
 
+const share = (n: number, of: number) => { const p = n / of * 100; return p < .1 ? 'under 0.1%' : `${p.toFixed(1)}%`; };
 export function romPage(view: View): string {
-    const { info, index, layout, fast, match, sample } = view, h = info.header, v = verdict(view), totals = index.totals(info.romSize, KINDS.length);
+    const { info, index, layout, fast, match, sample } = view, h = info.header, v = verdict(view), totals = index.totals([[0, info.romSize]], KINDS.length);
     const word = (n: number) => `$${hex(n, 4)}`;
-    const shares = totals.map((bytes, kind) => ({ bytes, kind })).filter(t => t.bytes > 0).sort((a, b) => b.bytes - a.bytes), percent = (n: number) => { const p = n / info.romSize * 100; return p < .1 ? 'under 0.1%' : `${p.toFixed(1)}%`; };
+    const shares = totals.map((bytes, kind) => ({ bytes, kind })).filter(t => t.bytes > 0).sort((a, b) => b.bytes - a.bytes), percent = (n: number) => share(n, info.romSize);
     return `<div class="gl-window ${v.tone}"><strong>${v.label}</strong><h2 tabindex="-1">${esc(v.title)}</h2><p>${esc(v.text)}</p></div>
 <div id="library-here"></div>
 ${facts([
@@ -61,6 +62,8 @@ export interface Notes { block?: string; part?: string }
 export function regionPage(view: View, region: Region, notes?: Notes, around: { region: Region; notes: Notes }[] = []): string {
     const { index, layout, fast } = view, pieces = region.ranges.length;
     const path = []; for (let at = region.parent; at; at = at.parent) path.unshift(at);
+    // A table can hold a palette, and a block all sorts of parts: what the map shows as colors
+    const mix = index.totals(region.ranges, KINDS.length).map((bytes, kind) => ({ bytes, kind })).filter(t => t.bytes).sort((a, b) => b.bytes - a.bytes);
     const loading = !notes && [region, ...path].some(r => r.hasBlockNote || r.hasPartNote);
     const own = [notes?.part, notes?.block].filter(Boolean), outer = around.filter(a => a.notes.part || a.notes.block);
     const list = region.children, SHORT = 60;
@@ -70,6 +73,7 @@ export function regionPage(view: View, region: Region, notes?: Notes, around: { 
 <p class="kind">${swatch(region.kind)}${KINDS[region.kind].name}${region.type && region.type !== KINDS[region.kind].name ? `, type <code>${esc(region.type)}</code>` : ''}</p>
 ${facts([
         ['What', LEVEL[region.level]], ['Size', sizeText(region.size)], ['SNES address', `<code>${snesAddress(region.start, layout, fast)}</code>`], ['Offset in the file', `<code>$${hex(region.start, 6)}</code> to <code>$${hex(region.end - 1, 6)}</code>${pieces > 1 ? `, in ${pieces} pieces` : ''}`],
+        ...(mix.length > 1 ? [['Made of', mix.map(t => `${KINDS[t.kind].name} ${share(t.bytes, region.size)}`).join(', ')] as [string, string]] : []),
         ...(region.group ? [['Group', esc(region.group)] as [string, string]] : []), ...(region.scene ? [['Scene', esc(region.scene)] as [string, string]] : []),
     ])}
 <div class="gl-actions"><button type="button" class="gl-button quiet small" data-fit>Zoom to it</button>${view.match ? '<button type="button" class="gl-button quiet small" data-copy>Copy link</button>' : ''}</div>

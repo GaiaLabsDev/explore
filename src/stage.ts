@@ -33,11 +33,20 @@ function inPattern(kind: number, x: number, y: number): boolean {
     switch (KINDS[kind].id) {
         case 'data': return x % 8 < 2;
         case 'text': return y % 6 < 2;
+        case 'script': return y % 6 < 2 && x % 12 < 8;
         case 'gfx': return ((x >> 3) + (y >> 3)) % 2 === 0;
-        case 'map': return (x + y) % 10 < 3;
+        case 'sprite': return ((x >> 2) + (y >> 2)) % 2 === 0;
+        case 'tileset': return x % 16 < 2 || y % 16 < 2;
+        case 'tilemap': return (x + y) % 10 < 3;
+        case 'screen': return (x + y) % 20 < 3;
         case 'palette': return x % 8 < 2 || y % 8 < 2;
+        case 'music': return x % 16 < 6 && y % 8 < 3;
         case 'sound': return x % 8 < 3 && y % 8 < 3;
-        case 'binary': return (x - y & 15) < 2;
+        case 'spc': return x % 16 < 2;
+        case 'other': return (x - y & 7) < 2;
+        case 'unknown': return (x - y & 15) < 2;
+        case 'mixed': return (x - y & 15) < 2 || (x + y & 15) < 2;
+        case 'header': return y % 2 === 0;
         default: return false;
     }
 }
@@ -183,7 +192,7 @@ export class Stage {
                 for (let at = from; at < to; at++) out[at - start] = this.#kindColor(kind, at - start, rom[at]);
             };
             paint(start, end, 0);
-            this.#each(index.pieces, start, end, p => paint(Math.max(start, p.start), Math.min(end, p.end), p.region.kind));
+            this.#each(index.runs, start, end, r => paint(Math.max(start, r.start), Math.min(end, r.end), r.kind));
         }
         tile.getContext('2d')!.putImageData(image, 0, 0);
         return this.#tiles[bank] = tile;
@@ -283,7 +292,7 @@ export class Stage {
                 for (let dx = Math.max(0, Math.floor(this.#x - x)); dx < Math.min(ROW, this.#x + this.#w / s - x); dx++) {
                     const at = bank * this.grid.bankSize + dy * ROW + dx;
                     if (at >= rom.length) continue;
-                    const color = kinds ? this.#kindColor(kinds.at(at, false)?.kind ?? 0, dy * ROW + dx, rom[at]) : this.#varietyColor(at);
+                    const color = kinds ? this.#kindColor(kinds.kindAt(at), dy * ROW + dx, rom[at]) : this.#varietyColor(at);
                     g.fillStyle = isDark(color) ? '#fff' : INK;
                     g.fillText(hex(rom[at], 2), (x + dx + .5 - this.#x) * s, (y + dy + .5 - this.#y) * s);
                 }

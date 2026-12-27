@@ -6,7 +6,7 @@ import { kindIndex, type KindId } from './kinds.ts';
 const SIZE = 0x100000, BANK = 0x10000;
 const PLAN: [KindId, string, number][] = [
     ['code', 'sample_code', 7], ['data', 'sample_table', 3], ['text', 'sample_text', 2], ['gfx', 'sample_tiles', 6],
-    ['map', 'sample_room', 3], ['palette', 'sample_colors', 1], ['sound', 'sample_song', 5], ['filler', 'sample_blank', 2],
+    ['tilemap', 'sample_room', 3], ['palette', 'sample_colors', 1], ['music', 'sample_song', 5], ['filler', 'sample_blank', 2],
 ];
 
 export function sample(): { rom: Uint8Array<ArrayBuffer>; index: IndexFile } {

@@ -7,7 +7,7 @@ import { renderNote } from '../scripts/lib/notes.ts';
 import { makeIndex, splitRanges } from '../scripts/lib/make-index.ts';
 import { bankSize, romOffset, snesAddress } from '../src/address.ts';
 import { Grid } from '../src/grid.ts';
-import { KINDS, kindOf, kindOfFile } from '../src/kinds.ts';
+import { KINDS, kindOfFile, kindOfPart } from '../src/kinds.ts';
 import { RegionIndex } from '../src/region-index.ts';
 import { crc32, inspect, sha1Slow, varietyOf } from '../src/rom.ts';
 import { sample } from '../src/sample.ts';
@@ -80,45 +80,53 @@ test('grid: an outline encloses as many bytes as its range has', () => {
     }
 });
 
-test('kinds: pointers are tables, structs with code are code', () => {
-    assert.equal(kindOf('Code'), 'code');
-    assert.equal(kindOf('&Code$2'), 'data');
-    assert.equal(kindOf('actor-def', new Set(['actor-def'])), 'code');
-    assert.equal(kindOf('DialogString'), 'text');
-    assert.equal(kindOf('Binary(10)'), 'binary');
-    assert.equal(kindOf('Tilemap'), 'map');
-    assert.equal(kindOf('Tileset'), 'map');
-    assert.equal(kindOf('Palette'), 'palette');
-    assert.equal(kindOf('actor-def'), 'data');
+test('kinds of parts: structs with code are code, strings are text, and names decide the rest', () => {
+    const structs = { 'actor-def': { types: ['Byte', 'Code'] }, shop: { types: ['Word'] } }, strings = { Dialogue: {} };
+    const want: Array<[string, string]> = [
+        ['Code', 'code'], ['actor-def', 'code'], ['&actor-def', 'code'], ['shop', 'data'], ['Dialogue', 'text'], ['DialogString', 'text'],
+        ['Binary(10)', 'unknown'], ['Unknown', 'unknown'], ['Filler', 'filler'], ['Word', 'data'], ['&Word$2', 'data'], ['SpriteRef', 'data'], ['Palette', 'palette'], ['map-colour', 'palette'],
+        ['EventScript', 'script'], ['Tileset', 'tileset'], ['tile-anim', 'tileset'], ['Tilemap', 'tilemap'], ['frame_def', 'sprite'], ['Bitmap', 'gfx'], ['song-samples', 'sound'], ['Song', 'music'],
+    ];
+    for (const [name, kind] of want) assert.equal(kindOfPart(name, structs, strings), kind, name);
 });
 
-test('kinds of files: the type of their file type, then its view, then its name', () => {
+test('kinds of files: the type of their file type, then its view', () => {
     const want: Array<[string, { type?: string; view?: unknown } | undefined, string]> = [
         ['Graphics', { type: 'Bitmap' }, 'gfx'],
-        ['SpriteTile', { type: 'Tileset', view: { codec: 'snes-planar' } }, 'map'],   // the type wins over the view
-        ['Spritemap', { type: 'Spritemap' }, 'gfx'],
-        ['Metatiles', { type: 'Tileset' }, 'map'],
-        ['RoomMap', { type: 'Tilemap' }, 'map'],
-        ['Palette', { type: 'Palette' }, 'palette'],
-        ['Song', { type: 'Music' }, 'sound'],
+        ['SpriteTile', { type: 'Tileset', view: { codec: 'snes-planar' } }, 'tileset'],   // the type wins over the view
+        ['Spritemap', { type: 'Spritemap' }, 'sprite'],
+        ['RoomMap', { type: 'Tilemap' }, 'tilemap'],
+        ['Inventory', { type: 'Meta17' }, 'screen'],
+        ['Colors', { type: 'Palette' }, 'palette'],
+        ['Song', { type: 'Music' }, 'music'],
         ['Sample', { type: 'Sound' }, 'sound'],
-        ['SpcUpload', { type: 'SoundProgram' }, 'sound'],
+        ['SpcUpload', { type: 'SoundProgram' }, 'spc'],
         ['Padding', { type: 'Filler' }, 'filler'],
-        ['Mode7Map', { type: 'Binary', view: { codec: 'mode7-map' } }, 'map'],
+        ['Mode7Map', { type: 'Binary', view: { codec: 'mode7-map' } }, 'tilemap'],
+        ['Blocks', { type: 'Binary', view: { codec: 'metatiles' } }, 'tileset'],
         ['PackedGraphics', { type: 'Binary', view: { codec: 'snes-planar', bpp: 4 } }, 'gfx'],
-        ['Colors', { type: 'Binary', view: { codec: 'bgr555' } }, 'palette'],
-        ['SoundDriver', { type: 'Binary' }, 'sound'],
-        ['SpcProgram', { type: 'Binary' }, 'sound'],
+        ['MapStream', { type: 'Binary' }, 'tilemap'],
+        ['DemoInput', { type: 'Binary' }, 'other'],
+        ['TitleGraphics', { type: 'Binary', view: false }, 'other'],
+        ['Gone', undefined, 'other'],
         ['Filler', { type: 'Unknown' }, 'filler'],
-        ['WorldMap', { type: 'Binary' }, 'map'],
-        ['DemoInput', { type: 'Binary' }, 'binary'],
-        ['Unknown', { type: 'Binary' }, 'binary'],
-        ['PackedActorTable', { type: 'Binary' }, 'binary'],
-        ['Gone', undefined, 'binary'],
-        ['Odd', { type: 'Gfx' }, 'binary'],
-        ['TitleGraphics', { type: 'Binary', view: false }, 'gfx'],
+        ['Unknown', { type: 'Binary' }, 'unknown'],
+        ['Binary', { type: 'Binary', view: { codec: 'bgr555' } }, 'unknown'],
     ];
     for (const [name, type, kind] of want) assert.equal(kindOfFile(name, type), kind, name);
+});
+
+test('kinds of bytes: parts, then types.json inside them, then files, then the header', () => {
+    const made = (extra: object, mixed?: string[]) => new RegionIndex(makeIndex({ ...files, ...extra }, 'us', mixed).index), id = (index: RegionIndex, at: number) => KINDS[index.kindAt(at)].id;
+    const index = made({ 'regions/us/types.json': { 0x8110: 'Palette', 0x8140: 'EventScript', 0x9000: 'Text', bad: 'Text' }, 'regions/us/names/bank00.json': { 0x8000: 'boot', 0x8120: 'colors_end' } });
+    assert.deepEqual([0x8000, 0x810F, 0x8110, 0x811F, 0x8120, 0x8140, 0x81FF, 0x8200, 0x9000, 0x57F00, 0x58050, 0xFFBF, 0xFFC0, 0xFFFF].map(at => id(index, at)),
+        ['code', 'data', 'palette', 'palette', 'data', 'script', 'script', 'raw', 'raw', 'other', 'code', 'raw', 'header', 'header']);
+    assert.equal(id(made({ 'regions/us/config.json': { memoryMode: 'Hi', developerId: 0x33 } }), 0xFFB0), 'header');
+    const filler = { 'regions/us/blocks.json': { system: { pad: { start: 0x8000, end: 0x8100, type: 'Filler' }, odd: { start: 0x8100, end: 0x8200, type: 'Filler' } } } };
+    const padded = made(filler, ['odd']);
+    assert.deepEqual([id(padded, 0x8000), id(padded, 0x8100), KINDS[padded.named('odd')!.kind].id], ['filler', 'mixed', 'mixed']);
+    const totals = index.totals([[0x8100, 0x8200]], KINDS.length);
+    assert.deepEqual(totals.flatMap((n, k) => n ? [[KINDS[k].id, n]] : []), [['script', 0xC0], ['data', 0x30], ['palette', 0x10]]);
 });
 
 test('split data keeps to one half of each bank', () => {
@@ -144,7 +152,7 @@ const files = {
 test('index: blocks, parts, files and labels, with the notes on the right ones', () => {
     const { index: file, notes, warnings } = makeIndex(files, 'us'), index = new RegionIndex(JSON.parse(JSON.stringify(file)));
     assert.deepEqual(index.regions.map(r => `${r.level} ${r.name} ${r.start.toString(16)}-${r.end.toString(16)}`), [
-        'block boot 8000-8100', 'block tables 8100-58100', 'part first_table 8100-8200', 'part second_table 58000-58100', 'file song 57f00-60100', 'block snes_header ffb0-10000',
+        'block boot 8000-8100', 'block tables 8100-58100', 'part first_table 8100-8200', 'part second_table 58000-58100', 'file song 57f00-60100', 'block snes_header ffc0-10000',
         'label WaitForFrame 8040-8080', 'label code_008080 8080-8100']);
     assert.equal(index.named('song')!.size, 0x200, 'a split file counts only its own half');
     assert.equal(index.at(0x58010)!.name, 'second_table');
@@ -162,7 +170,7 @@ test('index: blocks, parts, files and labels, with the notes on the right ones',
     assert.match(boot.block!, /<a href="#demo\/us\/WaitForFrame">WaitForFrame<\/a>/);
     assert.match(boot.block!, /&lt;b&gt;/, 'HTML in a note is text');
     assert.ok(notes.get(5)![index.named('song')!.id].block);
-    assert.equal(index.totals(0x60100, KINDS.length).reduce((a, b) => a + b), 0x60100);
+    assert.equal(index.totals([[0, 0x60100]], KINDS.length).reduce((a, b) => a + b), 0x60100);
 });
 
 test('links: by name, by offset, and nothing for a name that is gone', () => {
