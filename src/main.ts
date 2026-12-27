@@ -1,7 +1,10 @@
 // The page: opens a ROM, finds its map, and keeps stage, panel, outline, search and address bar in step.
 import { bankSize, hex, romOffset, snesAddress } from './address.ts';
 import { KINDS, kindIndex } from './kinds.ts';
-import { Look, SCAN_FORMAT } from './look/client.ts';
+import type { Covers } from './cover.ts';
+import { ACCEPT, LibraryPage, troubleText } from './library-page.ts';
+import { openLibrary, type Entry } from './library.ts';
+import { forgetScans, Look, SCAN_FORMAT } from './look/client.ts';
 import { LookSection } from './look/section.ts';
 import { Outline } from './outline.ts';
 import { esc, regionHref, regionPage, romPage, summary, verdict, where, type MapEntry, type Notes, type View } from './panel.ts';
@@ -21,6 +24,7 @@ const PROBLEMS: Record<Problem | 'map', string> = {
 };
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const narrow = matchMedia('(max-width: 56rem)');
+const TITLE = document.title;
 const page = $('page'), panel = $('panel'), start = $('start'), message = $('message'), live = $('live'), card = $('card');
 
 interface MapList { stamp: string; maps: MapEntry[] }
@@ -62,12 +66,14 @@ let rom = new Uint8Array(0), look: Look | undefined, inside: LookSection | undef
 
 function select(region: Region | undefined, { move, push = true, keepFocus = false }: { move?: 'fit' | 'reveal'; push?: boolean; keepFocus?: boolean } = {}) {
     if (!view) return;
+    if ($('toast').querySelector('button')) say('');
     const current = view, changed = selected !== region;
     selected = stage.selected = region;
     if (region) {
         if (move === 'fit') stage.fit(region); else if (move) stage.reveal(region);
         if (changed) live.textContent = `${where(view, region)}, ${region.name}, ${summary(view, region)}`;
     }
+    if (region && view.match) visit(view.match.sha1, view.index.linkName(region));
     if (push && view.match) {
         const to = region ? regionHref(view, region) : `#${view.match.game}/${view.match.region}`;
         if (location.hash !== to) history.pushState(null, '', to);
@@ -121,44 +127,127 @@ function inWorker(bytes: Uint8Array<ArrayBuffer>, name: string): ReturnType<type
 function bareIndex(info: RomInfo): IndexFile {
     const { header } = info, layout = header?.layout ?? 'Hi', rows: Row[] = [];
     if (header) {
-        const row = (name: string, from: number, to: number, kind: 'data' | 'code') => rows.push([0, name, from, to, kindIndex(kind), 0, -1, 0, 0, 0]);
-        row('header_and_vectors', header.at, header.at + 64, 'data');
+        const row = (name: string, from: number, to: number, kind: 'header' | 'code') => rows.push([0, name, from, to, kindIndex(kind), 0, -1, 0, 0, 0]);
+        row('header_and_vectors', header.at, header.at + 64, 'header');
         const targets = info.vectors.map(v => ({ name: `${v.name}_start`, at: romOffset(v.address, layout) })).filter((v): v is { name: string; at: number } => v.at !== undefined && v.at + 16 <= info.romSize && (v.at + 16 <= header.at || v.at >= header.at + 64)).sort((a, b) => a.at - b.at);
         targets.forEach((t, i) => { const next = targets[i + 1]?.at; if (next !== t.at) row(t.name, t.at, Math.min(t.at + 16, next ?? Infinity), 'code'); });
     }
     return { format: INDEX_FORMAT, game: '', region: '', title: header?.title ?? info.name, version: '', sha1: info.sha1, unfinished: false, layout, fast: header?.fast ?? true, credits: [], types: [''], groups: [''], scenes: [''], views: {}, fileViews: {}, packed: [], code: false, rows };
 }
 
-async function open(file: File) {
+/** Where a file came from. entry: the ROM of the library that it should be, kept: it came from there and not from the visitor */
+interface From { handle?: FileSystemFileHandle; entry?: Entry; kept?: boolean; /** The link to follow once it is open */ to?: string }
+async function open(file: File, { handle, entry, kept, to }: From = {}) {
     const own = ++turn;
     say(`Reading ${file.name}`);
     if (file.size > 0x800200) return say(PROBLEMS.large, true);
     let result: Awaited<ReturnType<typeof inspect>>;
     try { result = await inWorker(new Uint8Array(await file.arrayBuffer()), file.name); } catch { result = { problem: 'read' }; }
     if (own !== turn) return;
-    if ('problem' in result) return say(PROBLEMS[result.problem], true);
+    if ('problem' in result) { if (entry) library.fail(entry.sha1, PROBLEMS[result.problem]); return tell(entry, PROBLEMS[result.problem]); }
     const { info } = result;
+    // A file can change, and a wrong one can be chosen: only the SHA-1 says that it is the same ROM
+    if (entry && info.sha1 !== entry.sha1) {
+        const text = `${kept && entry.copy ? `The copy of ${entry.title}` : file.name} is not the ROM that the library has as ${entry.title}: its SHA-1 differs. ${kept ? 'It was changed or replaced since then. Choose the file again.' : 'Choose another file, or use “Open a ROM” to look at this one.'}`;
+        library.fail(entry.sha1, text);
+        return tell(entry, text);
+    }
     let match: MapEntry | undefined, index: IndexFile;
     try {
         const list = await loadMaps();
         match = list.maps.find(m => m.sha1 === info.sha1); stamp = list.stamp;
         if (match) {
-            const response = await fetch(`maps/${match.game}/${match.region}/index.json?v=${list.stamp}`);
+            const response = await fetch(`maps/${match.game}/${match.region}/index.json?v=${list.stamp}-${INDEX_FORMAT}`);
             if (!response.ok) throw new Error(String(response.status));
             index = await response.json();
         } else index = bareIndex(info);
     } catch { if (own === turn) say(PROBLEMS.map, true); return; }
     if (own !== turn) return;
-    if (match) remember(match.sha1);
-    show({ info, layout: index.layout, fast: index.fast, index: new RegionIndex(index), match, sample: false }, result.rom);
+    if (match) {
+        remember(match.sha1);
+        // Without a place for the list the ROM opens all the same
+        await (await opened).add({ sha1: match.sha1, game: match.game, region: match.region, title: match.title, file: kept ? entry!.file : file.name, size: info.romSize, handle: kept ? entry!.handle : handle }).catch(() => { });
+        if (own !== turn) return;
+    }
+    show({ info, layout: index.layout, fast: index.fast, index: new RegionIndex(index), match, sample: false }, result.rom, to);
+}
+/** The SHA-1s of the verified ROMs, as all GaiaLabs tools on this address keep them */
+function verified(): string[] {
+    try { const old: unknown = JSON.parse(localStorage.getItem(VERIFIED) ?? '[]'); return Array.isArray(old) ? old : []; } catch { return []; }
 }
 function remember(sha1: string) {
     try {
-        const old: unknown = JSON.parse(localStorage.getItem(VERIFIED) ?? '[]'), list = Array.isArray(old) ? old : [];
+        const list = verified();
         if (!list.includes(sha1)) localStorage.setItem(VERIFIED, JSON.stringify([...list, sha1]));
     } catch { /* No storage: the ROM opens all the same */ }
 }
-function show(next: View, bytes: Uint8Array<ArrayBuffer>) {
+
+// ---- The library ----
+const opened = openLibrary();
+let covers: Promise<Covers> | undefined;
+const library = new LibraryPage($('library'), opened, {
+    covers: () => covers ??= loadMaps().then(({ stamp }) => fetch(`maps/covers.json?v=${stamp}`)).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch(e => { covers = undefined; throw e; }),
+    async others() {
+        const known = verified(), list = known.length ? (await loadMaps().catch(() => undefined))?.maps ?? [] : [];
+        return list.filter(m => known.includes(m.sha1)).map(({ sha1, game, region, title }) => ({ sha1, game, region, title, file: '', size: 0, opened: 0 }));
+    },
+    open(entry, to) { if (view?.match?.sha1 === entry.sha1) backToMap(to.split('/').length > 2 ? to : undefined); else reopen(entry, to); },
+    forget(sha1) {
+        try { localStorage.setItem(VERIFIED, JSON.stringify(sha1 ? verified().filter(s => s !== sha1) : [])); } catch { /* No storage: nothing is remembered */ }
+        forgetScans(sha1).catch(() => { /* the same */ });
+        $('invite').querySelector('button')?.remove(); $('main-open').classList.remove('quiet');
+    },
+    announce(text) { live.textContent = text; },
+});
+/** Opens a ROM of the library. A click must lead here, as the browser may have to ask for permission */
+async function reopen(entry: Entry, to?: string) {
+    const own = ++turn;
+    say(`Opening ${entry.title}${entry.handle && !entry.copy ? '. The browser may ask whether this page may read the file.' : ''}`);
+    const got = await (await opened).file(entry).catch(() => ({ trouble: 'read' }) as const);
+    if (own !== turn) return;
+    if ('file' in got) return open(got.file, { entry, handle: entry.handle, kept: true, to });
+    const text = troubleText(got.trouble, entry);
+    library.fail(entry.sha1, text); tell(entry, text);
+}
+/** A problem with an entry of the library. Its page says it at the entry */
+function tell(entry: Entry | undefined, text: string) { say(entry && atHome() ? '' : text, true); }
+let visiting: ReturnType<typeof setTimeout> | undefined;
+/** Remembers the last place, once the visitor stays there for a moment */
+function visit(sha1: string, place: string) {
+    clearTimeout(visiting);
+    visiting = setTimeout(async () => { await (await opened).visit(sha1, place).catch(() => { /* No storage: nothing is remembered */ }); }, 600);
+}
+
+// ---- The page of the library: #library, and the first page for a visitor who has one ----
+const HOME = '#library', home = $('library');
+const atHome = () => !home.hidden;
+function setHome(on: boolean) {
+    home.hidden = !on; page.classList.toggle('home', on);
+    for (const part of [$('view'), panel]) part.inert = on;
+    marks();
+    if (on) library.refresh();
+    if (on) { $('toast').hidden = true; library.say(''); document.title = `Your library | ${TITLE}`; } else document.title = TITLE;
+}
+/** The buttons that lead to the library and back */
+function marks() {
+    const some = library.size > 0;
+    $('shelf').hidden = atHome() || !some; $('own').hidden = !some;
+    $('back').hidden = !atHome() || !view || view.sample;
+}
+/** The address of what the map shows */
+const here = () => !view?.match ? location.pathname + location.search : selected ? regionHref(view, selected) : `#${view.match.game}/${view.match.region}`;
+function backToMap(to = here()) { history.pushState(null, '', to); setHome(false); follow(); focusStage(); }
+$('back').addEventListener('click', () => backToMap());
+/** A button that opens a ROM of the library, for a link that leads to it */
+function offer(entry: Entry): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'gl-button small'; button.textContent = `Open ${entry.title}`;
+    button.addEventListener('click', () => reopen(entry));
+    return button;
+}
+const linked = (to: { game: string; region: string }) => library.find(e => e.game === to.game && e.region === to.region && !!(e.copy || e.handle));
+
+function show(next: View, bytes: Uint8Array<ArrayBuffer>, to?: string) {
     view = next; rom = bytes; selected = undefined;
     look?.close(); inside?.close(); inside = undefined;
     const { match, info } = next;
@@ -179,16 +268,27 @@ function show(next: View, bytes: Uint8Array<ArrayBuffer>) {
     outline.show(next.index, size, Math.ceil(next.info.romSize / size));
     $('details').replaceChildren(); render(undefined);
     if (next.sample) return;
+    if (atHome()) { history.pushState(null, '', to || (match ? `#${match.game}/${match.region}` : location.pathname + location.search)); setHome(false); }
     say('');
+    library.show(match && { sha1: match.sha1, title: match.title, bytes }).then(() => {
+        marks();
+        if (view !== next || !library.needsFile || atHome() || !$('toast').hidden) return;
+        const keep = document.createElement('button');
+        keep.type = 'button'; keep.className = 'gl-button small'; keep.textContent = 'Keep a copy';
+        keep.addEventListener('click', async () => { keep.disabled = true; const kept = await library.keep(); if (view !== next) return; if (kept) say(`A copy of ${match!.title} is kept in this browser.`); else { say(''); location.hash = HOME; } });
+        say(`Next time ${match!.title} needs its file again, unless this browser keeps a copy.`, false, keep);
+    });
     live.textContent = `${badge.title}. ${badge.text}`;
     // A link that was opened before its ROM
     if (!follow(false)) history.replaceState(null, '', next.match ? `#${next.match.game}/${next.match.region}` : location.pathname + location.search);
     if (document.activeElement === document.body || document.activeElement?.closest('#start')) focusStage();
 }
-function say(text: string, problem = false) {
+function say(text: string, problem = false, action?: HTMLElement) {
+    if (atHome()) return library.say(text, problem);
     message.textContent = text; message.classList.toggle('problem', problem);
     $('toast').hidden = !text || !start.hidden; $('toast').textContent = text;
-    if (problem && start.hidden) setTimeout(() => { if ($('toast').textContent === text) $('toast').hidden = true; }, 8000);
+    if (action) $('toast').append(' ', action);
+    else if (problem && start.hidden) setTimeout(() => { if ($('toast').textContent === text) $('toast').hidden = true; }, 8000);
 }
 
 // ---- Links: #game/region/name or #game/region/@offset ----
@@ -208,9 +308,20 @@ async function invite() {
     const to = readHash();
     if (!to) return;
     const entry = (await loadMaps().catch(() => undefined))?.maps.find(m => m.game === to.game && m.region === to.region);
-    if (entry && view?.sample) $('invite').textContent = `This link leads to ${to.name ? `${to.name} in ` : ''}${entry.title}. Open your own copy of that ROM to see it.`;
+    await listed;
+    if (!entry || !view?.sample) return;
+    const own = linked(to);
+    const text = `This link leads to ${to.name ? `${to.name} in ` : ''}${entry.title}. ${own ? 'It is in your library.' : 'Open your own copy of that ROM to see it.'}`;
+    if (start.hidden) return say(text, true, own && offer(own));
+    $('invite').textContent = text;
+    if (own) $('invite').append(' ', offer(own));
+    $('main-open').classList.toggle('quiet', !!own);   // one gold button: the next step
 }
-addEventListener('popstate', () => { if (!view || view.sample) invite(); else if (!follow()) if (readHash()) say('This link belongs to another ROM. Open that ROM to see it.', true); else select(undefined, { push: false }); });
+addEventListener('popstate', () => {
+    if (location.hash === HOME || !readHash() && (!view || view.sample) && library.size) { if (!atHome()) { setHome(true); library.focus(); } return; }
+    if (atHome()) { setHome(false); focusStage(); }
+    if (!view || view.sample) invite(); else if (!follow()) if (readHash()) { const own = linked(readHash()!); say(own ? `This link leads to ${own.title}, which is in your library.` : 'This link belongs to another ROM. Open that ROM to see it.', true, own && offer(own)); } else select(undefined, { push: false });
+});
 
 // ---- Search ----
 const search = $<HTMLInputElement>('search'), results = $('results');
@@ -251,8 +362,8 @@ results.addEventListener('click', e => { const li = (e.target as HTMLElement).cl
 
 // ---- Controls ----
 function legend() {
-    const used = new Set(view!.index.pieces.map(p => p.region.kind));
-    $('legend').innerHTML = (stage.layer === 'variety' ? VARIETY : KINDS.filter((_, i) => used.has(i) || (i === 0 && !view!.sample))).map(({ color, name }) => `<li><i class="swatch" style="background:${color}"></i>${name}</li>`).join('');
+    const used = new Set(view!.index.totals([[0, view!.info.romSize]], KINDS.length).flatMap((n, kind) => n ? [kind] : []));
+    $('legend').innerHTML = (stage.layer === 'variety' ? VARIETY : KINDS.filter((_, i) => used.has(i))).map(({ color, name }) => `<li><i class="swatch" style="background:${color}"></i>${name}</li>`).join('');
 }
 $<HTMLSelectElement>('layer').addEventListener('change', e => { stage.layer = (e.target as HTMLSelectElement).value as Layer; stage.repaint(); legend(); });
 const patterns = $<HTMLInputElement>('patterns');
@@ -297,7 +408,7 @@ function step(by: 1 | -1) {
 }
 addEventListener('keydown', e => {
     const target = e.target as HTMLElement;
-    if (e.ctrlKey || e.metaKey || e.altKey || help.open || target.closest('input,select,textarea')) return;
+    if (atHome() || e.ctrlKey || e.metaKey || e.altKey || help.open || target.closest('input,select,textarea')) return;
     const onStage = target === stage.canvas || target === document.body;
     if (onStage && e.key.startsWith('Arrow')) step(e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1);
     else if (onStage && e.key === 'Enter' && selected) stage.fit(selected);
@@ -312,16 +423,51 @@ addEventListener('keydown', e => {
     e.preventDefault();
 });
 
-for (const id of ['file', 'file2']) $<HTMLInputElement>(id).addEventListener('change', e => { const input = e.target as HTMLInputElement; if (input.files?.[0]) open(input.files[0]); input.value = ''; });
+/** Only Chrome and Edge have it, and it is not in the types of TypeScript */
+const { showOpenFilePicker } = window as { showOpenFilePicker?: (options: object) => Promise<FileSystemFileHandle[]> };
+const isFile = (e: Event) => { const input = e.target as HTMLInputElement; return input.matches?.('input.file') ? input : undefined; };
+const wanted = (input: HTMLInputElement) => library.find(e => e.sha1 === input.dataset.sha);
+/** Where the browser can give a handle, its own dialog takes the place of the one of the field. The field still takes a file that a program puts into it */
+// An app with a browser inside, such as VS Code, may show that dialog and then refuse the file: VS Code has no such permission.
+// The visitor would have to choose twice. Such an app names only the engine, a browser also names itself
+const brands = (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands ?? [], handles = !!showOpenFilePicker && brands.some(({ brand }) => brand !== 'Chromium' && !/^Not\W/i.test(brand));
+let plain = !handles;
+document.addEventListener('click', async e => {
+    const input = isFile(e);
+    if (!input || plain) return;
+    e.preventDefault();
+    const entry = wanted(input), asked = performance.now();
+    try {
+        const [handle] = await showOpenFilePicker!({ id: 'rom', types: [{ description: 'SNES ROM', accept: { 'application/octet-stream': ACCEPT.split(',') } }] });
+        open(await handle.getFile(), { handle, entry });
+    } catch (error) {
+        if ((error as Error).name === 'AbortError') return;   // the visitor closed the dialog
+        plain = true;
+        // Only when no dialog was seen: a second one after a choice would look like a mistake
+        if (performance.now() - asked < 400) setTimeout(() => input.click());   // a field ignores a click while it still handles one
+        else say('This browser did not hand over the file. Press the button once more; from now on another dialog is used.', true);
+    }
+});
+document.addEventListener('change', e => { const input = isFile(e); if (!input) return; if (input.files?.[0]) open(input.files[0], { entry: wanted(input) }); input.value = ''; });
 let depth = 0;
 const holds = (e: DragEvent) => !!e.dataTransfer?.types.includes('Files'), over = (on: boolean) => page.classList.toggle('over', on);
 addEventListener('dragenter', e => { if (holds(e)) { depth++; over(true); } });
 addEventListener('dragleave', e => { if (holds(e) && --depth <= 0) { depth = 0; over(false); } });
 addEventListener('dragover', e => { if (holds(e)) e.preventDefault(); });
-addEventListener('drop', e => { if (!holds(e)) return; e.preventDefault(); depth = 0; over(false); const file = e.dataTransfer!.files[0]; if (file) open(file); });
+addEventListener('drop', e => { if (!holds(e)) return; e.preventDefault(); depth = 0; over(false); const file = e.dataTransfer!.files[0], item = [...e.dataTransfer!.items].find(i => i.kind === 'file') as { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> } | undefined;
+    // The handle has to be asked for before this event is over
+    const handle = handles ? item?.getAsFileSystemHandle?.().catch(() => null) : undefined;
+    if (file) Promise.resolve(handle).then(h => open(file, { handle: h?.kind === 'file' ? h as FileSystemFileHandle : undefined })); });
 $('look').addEventListener('click', () => { start.hidden = true; focusStage(); });
 
 // ---- Start ----
+// The window waits for the list, so that a visitor with a library does not see it for a moment
+const listed = Promise.race([library.show(), new Promise(r => setTimeout(r, 2500))]);
+listed.then(() => {
+    page.classList.remove('wait'); marks();
+    if (turn || readHash() || atHome()) return;
+    if (library.size) { history.replaceState(null, '', HOME); setHome(true); } else if (location.hash === HOME) history.replaceState(null, '', location.pathname + location.search);
+});
 const made = sample();
 inspect(made.rom, 'Sample').then(result => {
     if ('problem' in result || turn) return;

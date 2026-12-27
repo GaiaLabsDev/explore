@@ -9,6 +9,12 @@ async function store(): Promise<IDBObjectStore> {
     return (await done(open)).transaction(STORE, 'readwrite').objectStore(STORE);
 }
 
+/** Removes the kept texts and scenes of a ROM, or of all */
+export async function forgetScans(sha1?: string): Promise<void> {
+    const s = await store();
+    if (!sha1) s.clear(); else for (const key of await done(s.getAllKeys())) if (String(key).includes(sha1)) s.delete(key);
+}
+
 /** Raise it when a scan holds something else than before, so that stored ones are made again */
 export const SCAN_FORMAT = 2;
 

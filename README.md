@@ -34,6 +34,7 @@ Code that shows a view format to people belongs in `@gaialabs/view`; its README 
 | Folder | What it holds |
 |---|---|
 | `src/` | The page: `rom.ts` reads a ROM, `region-index.ts` says what is where, `grid.ts` and `stage.ts` draw it, `panel.ts` and `outline.ts` describe it, `main.ts` connects them |
+| `src/library.ts` | "Your library": the opened ROMs, their file handles and copies. `library-page.ts` is its page, `cover.ts` draws the books, `copy-worker.ts` writes a copy |
 | `src/look/` | "Look inside": a worker unpacks and decodes a region with `@gaialabs/core`, `section.ts` shows it with `@gaialabs/view` as tiles, colors, maps, texts, sound and bytes |
 | `src/scene/` | The scene scripts of the Quintet games: which files a scene loads. After [gaia-mapper](https://github.com/Azarem/gaia-mapper). `Board` of `@gaialabs/view` makes pictures of them |
 | `theme/` | The look of all GaiaLabs sites, a copy. `npm run theme` takes over a newer one from GaiaLabsDev.github.io, next to this folder |
@@ -43,13 +44,18 @@ Code that shows a view format to people belongs in `@gaialabs/view`; its README 
 
 ## How it works
 
-- **The map is made at build time.** `dist/maps/<game>/<region>/index.json` lists every block, part, file and label. The notes are in one file per 64 KiB of ROM and are fetched when a region is opened.
+- **The map is made at build time.** `dist/maps/<game>/<region>/index.json` lists every block, part, file and label, and says of what kind each byte is. The notes are in one file per 64 KiB of ROM and are fetched when a region is opened.
+- **The kinds are those of the main site** (`scripts/lib/kinds.mjs` there): the same ids, names, colors and rules, so both maps of a ROM look alike. A new kind goes into both. `src/kinds.ts` sorts the types, and `scripts/lib/make-index.ts` goes from parts to entries of `types.json`, files and the header, in the order of the site.
 - **Pictures are decoded on demand.** The map says how to show a file (`view`, guide 10 of core). Codecs of one game are in its `types/` folder in gaia-games and are bundled to `dist/maps/<game>/code.js`.
 - **Colors come from the scene scripts** of the ROM where the game has them. Where a palette is a guess, the page says so.
 - **The first look into a ROM** reads all its texts and scenes, which takes seconds. The result is kept in IndexedDB, on the device.
 - **Links** are `#game/region/name`, or `#game/region/@offset` in hexadecimal. They hold no ROM data.
 - **Addresses are relative**, so the same build works at any path.
 - **Matched ROMs** are remembered by their SHA-1 in `localStorage`, under `gaialabs-verified-roms`, the list that the other GaiaLabs tools use.
+- **The library is a page**, `#library`. A visitor who has opened a ROM before lands there; a link to a game, or a first visit, shows the start window. It is a bookshelf, after the shelf in style guide 2 of the main site: the back of a book is the map of its ROM, one line for each 64 KiB, and a larger ROM is a thicker book. A click turns a book to its cover, and a click on the cover opens the ROM at that place. The pictures are in `maps/covers.json`, made at build time from the maps of gaia-games. The last region looked at is remembered for each ROM.
+- **Your library** lists the verified ROMs that were opened, so that they open again without a search for the file, also from a link. The list is in IndexedDB, under `gaialabs-library`. A page never learns the path of a file, so Chrome and Edge keep a file handle there, and elsewhere the visitor can choose to keep a copy (OPFS, folder `roms`). The SHA-1 is checked at every opening. A copy is never removed to make room for another: the page lists them, and the visitor decides. "Forget" also removes the SHA-1 from `gaialabs-verified-roms` and the kept texts and scenes.
+- **One file dialog.** Chrome and Edge give a file handle through a dialog of their own. An app with a browser inside, such as VS Code, can show that dialog and then refuse the file, so the page uses it only where the browser names itself (`userAgentData`), and never opens a second dialog after one was seen.
+- **A file field is always there**, also where Chrome's own dialog opens on a click: a program can put a file into it. A file that comes that way has no handle, so the page offers a copy, when the ROM opens and in the library.
 - **The stage is plain Canvas 2D.** The spike measured no gain from WebGL for this view.
 
 ## The look

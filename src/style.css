@@ -78,6 +78,33 @@ dl{display:grid;gap:.4rem;margin:1rem 0}dl div{display:grid;grid-template-column
 #tree .name{border-left:.7rem solid var(--kind);padding-left:.5rem;overflow-wrap:anywhere}#tree small{color:var(--gl-dim);font-size:.9rem;font-weight:400;text-align:right;padding-left:.7rem}
 .twist{align-self:stretch;display:grid;place-items:center}.twist:not(.none)::before{content:"";width:.6rem;height:.8rem;background:var(--gl-dim);clip-path:polygon(0 0,100% 50%,0 100%)}[aria-expanded=true]>.row>.twist::before{rotate:90deg}
 
+/* Your library: a shelf over the map, in the colors of the theme. A book is a box with two sides, its back and its cover; a click turns it */
+.wait #start{visibility:hidden}main{position:relative}
+#library{position:absolute;inset:0;z-index:6;overflow:auto;background:var(--gl-bg);color:var(--gl-ink);font-size:1.125rem;line-height:1.6;--h:23rem;--w:16rem}
+#library>div{max-width:72rem;margin:auto;padding:clamp(1.2rem,3vw,2.2rem) clamp(1rem,4vw,2.5rem) 3rem}
+#library h2{margin:0;font-size:clamp(2rem,4.6vw,3rem)}#library h2:focus{outline:0}#library h3{font-size:1.6rem;margin:0}
+.home :is(#game,#find,#hide,#full,#ask){display:none}.home #tools{margin-left:auto}
+.status:empty{display:none}.status{position:sticky;top:.6rem;z-index:2;width:fit-content;padding:.6rem 1rem;background:var(--gl-raised);border:3px solid var(--gl-rule)}:is(.status.problem,.trouble){font-weight:600;color:var(--gl-warn)}
+/* Books that do not fit go on the next shelf. A phone has one shelf that moves sideways, so that what is said of a book stays under it */
+.shelf{--row:calc(var(--h) + 3.2rem);list-style:none;margin:0;padding:0 1.2rem;display:flex;flex-wrap:wrap;column-gap:4px;background:repeating-linear-gradient(transparent 0 calc(var(--row) - 1rem),var(--gl-shell) 0 calc(var(--row) - .3rem),var(--gl-shell-shade) 0 var(--row))}
+.shelf li{display:flex;align-items:flex-end;height:var(--row);padding-bottom:1rem;width:var(--t);perspective:80rem;transition:width .35s ease-out,margin .35s ease-out}
+.shelf li.out{width:calc(var(--t)*.42 + var(--w)*.91);margin-inline:1rem}
+.book{position:relative;flex:none;width:var(--t);height:calc(var(--h) - var(--less));transform-style:preserve-3d;transform-origin:0 50%;transition:transform .35s ease-out}
+.out .book{transform:rotateY(-65deg)}.shelf li:not(.out):hover .book{transform:translateY(-12px)}
+.shelf svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.spine,.front{position:absolute;inset:0;background:var(--gl-navy);--gl-kind-raw:var(--gl-shell-raw);--gl-kind-data:var(--gl-shell-data);--gl-kind-unknown:var(--gl-shell-unknown);--gl-kind-mixed:var(--gl-shell-mixed)}
+#library .spine{padding:0;border:0;color:var(--gl-on-dark);box-shadow:inset 0 0 0 2px var(--gl-navy)}
+.spine span{position:absolute;inset:1.4rem auto auto 50%;translate:-50%;max-height:calc(100% - 2.8rem);padding:.7rem .3rem;background:var(--gl-navy);writing-mode:vertical-rl;white-space:nowrap;overflow:hidden;font:1rem/1.3 var(--gl-label);color:var(--gl-gold-lit)}.spine b{font-weight:400;font-size:1.25rem;color:var(--gl-on-dark)}
+.front{left:100%;right:auto;width:var(--w);transform-origin:0 50%;transform:rotateY(90deg);backface-visibility:hidden;visibility:hidden;transition:visibility .35s;cursor:crosshair}.out .front{visibility:visible}
+.front b{position:absolute;inset:1.6rem 1.2rem auto;padding:.7rem .9rem;background:var(--gl-navy);color:var(--gl-on-dark);font:1.5rem/1.2 var(--gl-head);border-left:6px solid var(--gl-gold);pointer-events:none}
+.shelf .new{width:3.4rem;margin-left:1rem;position:relative}.new label{display:grid;place-items:center;width:100%;height:calc(var(--h) - 1.2rem);writing-mode:vertical-rl;cursor:pointer;font:1.1rem var(--gl-label)!important;border:3px dashed var(--gl-dim);border-bottom:0}.new label:hover{background:var(--gl-raised);border-color:var(--gl-rule)}
+.reading{min-height:1.6em;margin:.6rem 0 1.4rem;color:var(--gl-dim);font-size:1rem}
+.about{max-width:46rem}.about .gl-actions{margin:1rem 0}.about .fine{margin-top:1.8rem}
+.offer{margin-top:1rem;padding:.4rem 1rem .8rem;background:var(--gl-soft);border-left:5px solid var(--gl-rule);font-size:1rem}.offer ul{list-style:none;padding:0}.offer li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem 0}
+#invite button{display:block;margin-top:.7rem}
+@media(max-width:48rem){#library{--h:18.5rem;--w:12.5rem}.shelf{padding:0 .5rem;flex-wrap:nowrap;overflow:auto hidden;scrollbar-width:none}.shelf li{flex:none}.spine b{font-size:1.1rem}.shelf li.out{margin-inline:.5rem}}
+@media(forced-colors:active){.shelf svg{forced-color-adjust:none}}
+
 /* Look inside */
 .look{margin:1.2rem 0}.look [data-part]:empty{display:none}.fields{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:end;margin:.7rem 0}.fields>span:empty{display:none}
 .field{display:inline-grid;gap:.2rem;color:var(--gl-dim);max-width:100%}.field :is(select,input){color:var(--gl-ink)}.field input{width:7rem}

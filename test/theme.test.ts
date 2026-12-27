@@ -23,6 +23,6 @@ test('theme: every name that the page uses exists', () => {
 
 test('theme: the map has the colors of the theme on navy', () => {
     const deep = /\.gl-deep\{(--gl-bg:[^}]*)\}/.exec(theme)![1], token = (name: string) => new RegExp(`--gl-${name}:(#\\w+)`).exec(deep)?.[1];
-    for (const id of ['raw', 'code', 'data', 'text', 'gfx', 'sound']) assert.equal(KINDS.find(k => k.id === id)!.color, token(`kind-${id}`), id);
+    assert.deepEqual(KINDS.map(k => [k.id, k.color]).sort(), [...deep.matchAll(/--gl-kind-([\w-]+):(#\w+)/g)].map(m => [m[1], m[2]]).sort(), 'every kind of the theme, and no other');
     assert.ok(read('src/stage.ts').includes(`BACK = '${token('bg')}'`));
 });

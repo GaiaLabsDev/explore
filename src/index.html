@@ -13,13 +13,15 @@
 <script type="module" src="theme/theme.js"></script>
 </head>
 <body>
-<div id="page" data-state="start">
+<div id="page" class="wait" data-state="start">
 <header class="gl-bar">
   <h1><img src="theme/logo.svg" width="165" height="30" alt="GaiaLabs"> <span>ROM explorer</span></h1>
   <p id="game"><b id="title"></b> <span id="badge" class="gl-tag"></span></p>
   <div id="find" class="gl-deep"><input id="search" type="search" role="combobox" aria-label="Search the ROM" aria-controls="results" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search names">
     <ul id="results" role="listbox" aria-label="Regions found" hidden></ul></div>
   <div id="tools" class="gl-deep">
+    <button type="button" class="gl-button quiet small" id="back" hidden>Back to the map</button>
+    <a class="gl-button quiet small" id="shelf" href="#library" hidden>Library</a>
     <input type="file" id="file2" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="gl-button quiet small" for="file2">Open a ROM</label>
     <button type="button" class="gl-button quiet small" id="hide" aria-pressed="false">Hide details</button>
     <button type="button" class="gl-button quiet small" id="full">Full screen</button>
@@ -42,9 +44,10 @@
       <h2>Look inside your own SNES ROM</h2>
       <p>Open a ROM and fly over the whole cartridge, from its banks down to single bytes. For games that GaiaLabs has mapped, every part has its name, and many have a note on what they do.</p>
       <p id="invite"></p>
-      <p class="gl-actions"><input type="file" id="file" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="gl-button" for="file">Open a ROM</label> <button type="button" class="gl-button quiet" id="look">Try the sample behind this</button></p>
+      <p class="gl-actions"><input type="file" id="file" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="gl-button" id="main-open" for="file">Open a ROM</label> <button type="button" class="gl-button quiet" id="look">Try the sample behind this</button></p>
       <p class="fine">Or drop a file anywhere on this page. The ROM stays on your device: nothing of it is uploaded.</p>
       <p id="message" role="status"></p>
+      <p id="own" hidden><a href="#library">See your library</a></p>
       <p class="fine">No ROMs are provided here. GaiaLabs is a fan project, not affiliated with the rights holders of the games. <a href="https://github.com/GaiaLabsDev/gaia-games">See which games are mapped</a>.</p>
     </div>
     <p id="toast" role="status" hidden></p>
@@ -54,6 +57,7 @@
     <div id="tabs" role="tablist" aria-label="Details"><button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="true">Details</button><button type="button" role="tab" id="tab-tree" aria-controls="tree" aria-selected="false" tabindex="-1">Outline</button></div>
     <div id="scroll"><div id="details" role="tabpanel" aria-labelledby="tab-details"></div><ul id="tree" role="tree" aria-label="Regions of the ROM" hidden></ul></div>
   </aside>
+  <section id="library" aria-labelledby="library-title" hidden></section>
 </main>
 <p id="live" aria-live="polite"></p>
 <dialog id="help" class="gl-window game gl-deep" aria-labelledby="help-title"><h2 id="help-title">Keys and gestures</h2>
