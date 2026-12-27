@@ -1,7 +1,7 @@
 // The page: opens a ROM, finds its map, and keeps stage, panel, outline, search and address bar in step.
 import { bankSize, hex, romOffset, snesAddress } from './address.ts';
 import { KINDS, kindIndex } from './kinds.ts';
-import type { ShelfFile } from './cover.ts';
+import type { Covers } from './cover.ts';
 import { ACCEPT, LibraryPage, troubleText } from './library-page.ts';
 import { openLibrary, type Entry } from './library.ts';
 import { forgetScans, Look, SCAN_FORMAT } from './look/client.ts';
@@ -184,15 +184,14 @@ function remember(sha1: string) {
 
 // ---- The library ----
 const opened = openLibrary();
-let shelf: Promise<ShelfFile> | undefined;
+let covers: Promise<Covers> | undefined;
 const library = new LibraryPage($('library'), opened, {
-    maps: async () => (await loadMaps()).maps,
-    shelf: () => shelf ??= loadMaps().then(({ stamp }) => fetch(`maps/shelf.json?v=${stamp}`)).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch(e => { shelf = undefined; throw e; }),
+    covers: () => covers ??= loadMaps().then(({ stamp }) => fetch(`maps/covers.json?v=${stamp}`)).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch(e => { covers = undefined; throw e; }),
     async others() {
         const known = verified(), list = known.length ? (await loadMaps().catch(() => undefined))?.maps ?? [] : [];
         return list.filter(m => known.includes(m.sha1)).map(({ sha1, game, region, title }) => ({ sha1, game, region, title, file: '', size: 0, opened: 0 }));
     },
-    open(entry, to) { if (view?.match?.sha1 === entry.sha1) backToMap(entry.place && to.split('/').length > 2 ? to : undefined); else reopen(entry, to); },
+    open(entry, to) { if (view?.match?.sha1 === entry.sha1) backToMap(to.split('/').length > 2 ? to : undefined); else reopen(entry, to); },
     forget(sha1) {
         try { localStorage.setItem(VERIFIED, JSON.stringify(sha1 ? verified().filter(s => s !== sha1) : [])); } catch { /* No storage: nothing is remembered */ }
         forgetScans(sha1).catch(() => { /* the same */ });
@@ -429,19 +428,24 @@ const { showOpenFilePicker } = window as { showOpenFilePicker?: (options: object
 const isFile = (e: Event) => { const input = e.target as HTMLInputElement; return input.matches?.('input.file') ? input : undefined; };
 const wanted = (input: HTMLInputElement) => library.find(e => e.sha1 === input.dataset.sha);
 /** Where the browser can give a handle, its own dialog takes the place of the one of the field. The field still takes a file that a program puts into it */
-let plain = !showOpenFilePicker;
+// An app with a browser inside, such as VS Code, may show that dialog and then refuse the file: VS Code has no such permission.
+// The visitor would have to choose twice. Such an app names only the engine, a browser also names itself
+const brands = (navigator as { userAgentData?: { brands: { brand: string }[] } }).userAgentData?.brands ?? [], handles = !!showOpenFilePicker && brands.some(({ brand }) => brand !== 'Chromium' && !/^Not\W/i.test(brand));
+let plain = !handles;
 document.addEventListener('click', async e => {
     const input = isFile(e);
     if (!input || plain) return;
     e.preventDefault();
-    const entry = wanted(input);
+    const entry = wanted(input), asked = performance.now();
     try {
         const [handle] = await showOpenFilePicker!({ id: 'rom', types: [{ description: 'SNES ROM', accept: { 'application/octet-stream': ACCEPT.split(',') } }] });
         open(await handle.getFile(), { handle, entry });
     } catch (error) {
         if ((error as Error).name === 'AbortError') return;   // the visitor closed the dialog
         plain = true;
-        setTimeout(() => input.click());   // a field ignores a click while it still handles one
+        // Only when no dialog was seen: a second one after a choice would look like a mistake
+        if (performance.now() - asked < 400) setTimeout(() => input.click());   // a field ignores a click while it still handles one
+        else say('This browser did not hand over the file. Press the button once more; from now on another dialog is used.', true);
     }
 });
 document.addEventListener('change', e => { const input = isFile(e); if (!input) return; if (input.files?.[0]) open(input.files[0], { entry: wanted(input) }); input.value = ''; });
@@ -452,7 +456,7 @@ addEventListener('dragleave', e => { if (holds(e) && --depth <= 0) { depth = 0; 
 addEventListener('dragover', e => { if (holds(e)) e.preventDefault(); });
 addEventListener('drop', e => { if (!holds(e)) return; e.preventDefault(); depth = 0; over(false); const file = e.dataTransfer!.files[0], item = [...e.dataTransfer!.items].find(i => i.kind === 'file') as { getAsFileSystemHandle?: () => Promise<FileSystemHandle | null> } | undefined;
     // The handle has to be asked for before this event is over
-    const handle = item?.getAsFileSystemHandle?.().catch(() => null);
+    const handle = handles ? item?.getAsFileSystemHandle?.().catch(() => null) : undefined;
     if (file) Promise.resolve(handle).then(h => open(file, { handle: h?.kind === 'file' ? h as FileSystemFileHandle : undefined })); });
 $('look').addEventListener('click', () => { start.hidden = true; focusStage(); });
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BANK, CELL, coverCells, coverSvg, ROWS } from '../src/cover.ts';
+import { CELL, CELLS, coverCells, coverSvg, kindOfCell } from '../src/cover.ts';
 import { kindIndex } from '../src/kinds.ts';
 import { dayText, nameParts } from '../src/library-page.ts';
 import { INDEX_FORMAT, RegionIndex } from '../src/region-index.ts';
@@ -17,10 +17,11 @@ test('library page: days go by the calendar, not by 24 hours', () => {
 });
 test('library page: a cover has a cell per KiB with what most of it is', () => {
     const code = kindIndex('code'), text = kindIndex('text');
-    const index = new RegionIndex({ format: INDEX_FORMAT, game: '', region: '', title: '', version: '', sha1: '', unfinished: false, layout: 'Hi', fast: true, credits: [], types: [], groups: [], scenes: [], views: {}, fileViews: {}, packed: [], code: false, rows: [], kinds: [BANK, code, CELL + 600, text] });
-    const cells = coverCells(index, BANK * 2);
-    assert.equal(cells.length, ROWS * 2);
-    assert.equal(cells, code.toString(36).repeat(ROWS) + text.toString(36).repeat(2) + '0'.repeat(ROWS - 2));
+    const index = new RegionIndex({ format: INDEX_FORMAT, game: '', region: '', title: '', version: '', sha1: '', unfinished: false, layout: 'Hi', fast: true, credits: [], types: [], groups: [], scenes: [], views: {}, fileViews: {}, packed: [], code: false, rows: [], kinds: [0x10000, code, CELL + 600, text] });
+    const cells = coverCells(index, 0x10000 * 2);
+    assert.equal(cells.length, CELLS * 2);
+    assert.equal(cells, code.toString(36).repeat(CELLS) + text.toString(36).repeat(2) + '0'.repeat(CELLS - 2));
     const svg = coverSvg(cells);
-    assert.ok(svg.includes(`viewBox="0 0 2 ${ROWS}"`) && svg.includes(`d="M0 0h.94v${ROWS}h-.94z"`) && svg.includes('d="M1 0h.94v2h-.94z"'));
+    assert.ok(svg.includes(`viewBox="0 0 ${CELLS} 2"`) && svg.includes(`d="M0 0h${CELLS}v.94h-${CELLS}z"`) && svg.includes('d="M0 1h2v.94h-2z"'));
+    assert.equal(kindOfCell(cells, CELLS).id, 'text');
 });

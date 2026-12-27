@@ -34,7 +34,7 @@ export function verdict({ info, match, sample }: View): { label: string; tone: '
     };
 }
 
-export const share = (n: number, of: number) => { const p = n / of * 100; return p < .1 ? 'under 0.1%' : n < of && p >= 99.95 ? '99.9%' : `${p.toFixed(1)}%`; };
+const share = (n: number, of: number) => { const p = n / of * 100; return p < .1 ? 'under 0.1%' : n < of && p >= 99.95 ? '99.9%' : `${p.toFixed(1)}%`; };
 export function romPage(view: View): string {
     const { info, index, layout, fast, match, sample } = view, h = info.header, v = verdict(view), totals = index.totals([[0, info.romSize]], KINDS.length);
     const word = (n: number) => `$${hex(n, 4)}`;
