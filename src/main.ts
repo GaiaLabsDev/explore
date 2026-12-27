@@ -1,7 +1,8 @@
 // The page: opens a ROM, finds its map, and keeps stage, panel, outline, search and address bar in step.
 import { bankSize, hex, romOffset, snesAddress } from './address.ts';
 import { KINDS, kindIndex } from './kinds.ts';
-import { ACCEPT, LibrarySection, troubleText } from './library-section.ts';
+import type { ShelfFile } from './cover.ts';
+import { ACCEPT, LibraryPage, troubleText } from './library-page.ts';
 import { openLibrary, type Entry } from './library.ts';
 import { forgetScans, Look, SCAN_FORMAT } from './look/client.ts';
 import { LookSection } from './look/section.ts';
@@ -23,6 +24,7 @@ const PROBLEMS: Record<Problem | 'map', string> = {
 };
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const narrow = matchMedia('(max-width: 56rem)');
+const TITLE = document.title;
 const page = $('page'), panel = $('panel'), start = $('start'), message = $('message'), live = $('live'), card = $('card');
 
 interface MapList { stamp: string; maps: MapEntry[] }
@@ -71,6 +73,7 @@ function select(region: Region | undefined, { move, push = true, keepFocus = fal
         if (move === 'fit') stage.fit(region); else if (move) stage.reveal(region);
         if (changed) live.textContent = `${where(view, region)}, ${region.name}, ${summary(view, region)}`;
     }
+    if (region && view.match) visit(view.match.sha1, view.index.linkName(region));
     if (push && view.match) {
         const to = region ? regionHref(view, region) : `#${view.match.game}/${view.match.region}`;
         if (location.hash !== to) history.pushState(null, '', to);
@@ -93,7 +96,6 @@ function render(region: Region | undefined, notes?: Notes, around?: { region: Re
     details.innerHTML = region ? regionPage(view!, region, notes, around) : romPage(view!);
     if (inside?.region !== region) { inside?.close(); inside = region && look && new LookSection(view!, region, look, rom); }
     if (inside) details.querySelector('#look')?.replaceWith(inside.element);
-    if (start.hidden) details.querySelector('#library-here')?.append(library.element);
     if (hadFocus) details.querySelector('h2')?.focus();
     if (!keepScroll) $('scroll').scrollTop = 0;
 }
@@ -134,21 +136,21 @@ function bareIndex(info: RomInfo): IndexFile {
 }
 
 /** Where a file came from. entry: the ROM of the library that it should be, kept: it came from there and not from the visitor */
-interface From { handle?: FileSystemFileHandle; entry?: Entry; kept?: boolean }
-async function open(file: File, { handle, entry, kept }: From = {}) {
+interface From { handle?: FileSystemFileHandle; entry?: Entry; kept?: boolean; /** The link to follow once it is open */ to?: string }
+async function open(file: File, { handle, entry, kept, to }: From = {}) {
     const own = ++turn;
     say(`Reading ${file.name}`);
     if (file.size > 0x800200) return say(PROBLEMS.large, true);
     let result: Awaited<ReturnType<typeof inspect>>;
     try { result = await inWorker(new Uint8Array(await file.arrayBuffer()), file.name); } catch { result = { problem: 'read' }; }
     if (own !== turn) return;
-    if ('problem' in result) { if (entry) library.fail(entry.sha1, PROBLEMS[result.problem]); return say(PROBLEMS[result.problem], true); }
+    if ('problem' in result) { if (entry) library.fail(entry.sha1, PROBLEMS[result.problem]); return tell(entry, PROBLEMS[result.problem]); }
     const { info } = result;
     // A file can change, and a wrong one can be chosen: only the SHA-1 says that it is the same ROM
     if (entry && info.sha1 !== entry.sha1) {
         const text = `${kept && entry.copy ? `The copy of ${entry.title}` : file.name} is not the ROM that the library has as ${entry.title}: its SHA-1 differs. ${kept ? 'It was changed or replaced since then. Choose the file again.' : 'Choose another file, or use “Open a ROM” to look at this one.'}`;
         library.fail(entry.sha1, text);
-        return say(text, true);
+        return tell(entry, text);
     }
     let match: MapEntry | undefined, index: IndexFile;
     try {
@@ -167,7 +169,7 @@ async function open(file: File, { handle, entry, kept }: From = {}) {
         await (await opened).add({ sha1: match.sha1, game: match.game, region: match.region, title: match.title, file: kept ? entry!.file : file.name, size: info.romSize, handle: kept ? entry!.handle : handle }).catch(() => { });
         if (own !== turn) return;
     }
-    show({ info, layout: index.layout, fast: index.fast, index: new RegionIndex(index), match, sample: false }, result.rom);
+    show({ info, layout: index.layout, fast: index.fast, index: new RegionIndex(index), match, sample: false }, result.rom, to);
 }
 /** The SHA-1s of the verified ROMs, as all GaiaLabs tools on this address keep them */
 function verified(): string[] {
@@ -182,12 +184,15 @@ function remember(sha1: string) {
 
 // ---- The library ----
 const opened = openLibrary();
-const library = new LibrarySection(opened, {
+let shelf: Promise<ShelfFile> | undefined;
+const library = new LibraryPage($('library'), opened, {
+    maps: async () => (await loadMaps()).maps,
+    shelf: () => shelf ??= loadMaps().then(({ stamp }) => fetch(`maps/shelf.json?v=${stamp}`)).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch(e => { shelf = undefined; throw e; }),
     async others() {
         const known = verified(), list = known.length ? (await loadMaps().catch(() => undefined))?.maps ?? [] : [];
         return list.filter(m => known.includes(m.sha1)).map(({ sha1, game, region, title }) => ({ sha1, game, region, title, file: '', size: 0, opened: 0 }));
     },
-    open: reopen,
+    open(entry, to) { if (view?.match?.sha1 === entry.sha1) backToMap(entry.place && to.split('/').length > 2 ? to : undefined); else reopen(entry, to); },
     forget(sha1) {
         try { localStorage.setItem(VERIFIED, JSON.stringify(sha1 ? verified().filter(s => s !== sha1) : [])); } catch { /* No storage: nothing is remembered */ }
         forgetScans(sha1).catch(() => { /* the same */ });
@@ -196,15 +201,44 @@ const library = new LibrarySection(opened, {
     announce(text) { live.textContent = text; },
 });
 /** Opens a ROM of the library. A click must lead here, as the browser may have to ask for permission */
-async function reopen(entry: Entry) {
+async function reopen(entry: Entry, to?: string) {
     const own = ++turn;
     say(`Opening ${entry.title}${entry.handle && !entry.copy ? '. The browser may ask whether this page may read the file.' : ''}`);
     const got = await (await opened).file(entry).catch(() => ({ trouble: 'read' }) as const);
     if (own !== turn) return;
-    if ('file' in got) return open(got.file, { entry, handle: entry.handle, kept: true });
+    if ('file' in got) return open(got.file, { entry, handle: entry.handle, kept: true, to });
     const text = troubleText(got.trouble, entry);
-    library.fail(entry.sha1, text); say(text, true);
+    library.fail(entry.sha1, text); tell(entry, text);
 }
+/** A problem with an entry of the library. Its page says it at the entry */
+function tell(entry: Entry | undefined, text: string) { say(entry && atHome() ? '' : text, true); }
+let visiting: ReturnType<typeof setTimeout> | undefined;
+/** Remembers the last place, once the visitor stays there for a moment */
+function visit(sha1: string, place: string) {
+    clearTimeout(visiting);
+    visiting = setTimeout(async () => { await (await opened).visit(sha1, place).catch(() => { /* No storage: nothing is remembered */ }); }, 600);
+}
+
+// ---- The page of the library: #library, and the first page for a visitor who has one ----
+const HOME = '#library', home = $('library');
+const atHome = () => !home.hidden;
+function setHome(on: boolean) {
+    home.hidden = !on; page.classList.toggle('home', on);
+    for (const part of [$('view'), panel]) part.inert = on;
+    marks();
+    if (on) library.refresh();
+    if (on) { $('toast').hidden = true; library.say(''); document.title = `Your library | ${TITLE}`; } else document.title = TITLE;
+}
+/** The buttons that lead to the library and back */
+function marks() {
+    const some = library.size > 0;
+    $('shelf').hidden = atHome() || !some; $('own').hidden = !some;
+    $('back').hidden = !atHome() || !view || view.sample;
+}
+/** The address of what the map shows */
+const here = () => !view?.match ? location.pathname + location.search : selected ? regionHref(view, selected) : `#${view.match.game}/${view.match.region}`;
+function backToMap(to = here()) { history.pushState(null, '', to); setHome(false); follow(); focusStage(); }
+$('back').addEventListener('click', () => backToMap());
 /** A button that opens a ROM of the library, for a link that leads to it */
 function offer(entry: Entry): HTMLButtonElement {
     const button = document.createElement('button');
@@ -214,7 +248,7 @@ function offer(entry: Entry): HTMLButtonElement {
 }
 const linked = (to: { game: string; region: string }) => library.find(e => e.game === to.game && e.region === to.region && !!(e.copy || e.handle));
 
-function show(next: View, bytes: Uint8Array<ArrayBuffer>) {
+function show(next: View, bytes: Uint8Array<ArrayBuffer>, to?: string) {
     view = next; rom = bytes; selected = undefined;
     look?.close(); inside?.close(); inside = undefined;
     const { match, info } = next;
@@ -235,14 +269,23 @@ function show(next: View, bytes: Uint8Array<ArrayBuffer>) {
     outline.show(next.index, size, Math.ceil(next.info.romSize / size));
     $('details').replaceChildren(); render(undefined);
     if (next.sample) return;
-    library.show(match && { sha1: match.sha1, title: match.title, bytes });
+    if (atHome()) { history.pushState(null, '', to || (match ? `#${match.game}/${match.region}` : location.pathname + location.search)); setHome(false); }
     say('');
+    library.show(match && { sha1: match.sha1, title: match.title, bytes }).then(() => {
+        marks();
+        if (view !== next || !library.needsFile || atHome() || !$('toast').hidden) return;
+        const keep = document.createElement('button');
+        keep.type = 'button'; keep.className = 'gl-button small'; keep.textContent = 'Keep a copy';
+        keep.addEventListener('click', async () => { keep.disabled = true; const kept = await library.keep(); if (view !== next) return; if (kept) say(`A copy of ${match!.title} is kept in this browser.`); else { say(''); location.hash = HOME; } });
+        say(`Next time ${match!.title} needs its file again, unless this browser keeps a copy.`, false, keep);
+    });
     live.textContent = `${badge.title}. ${badge.text}`;
     // A link that was opened before its ROM
     if (!follow(false)) history.replaceState(null, '', next.match ? `#${next.match.game}/${next.match.region}` : location.pathname + location.search);
     if (document.activeElement === document.body || document.activeElement?.closest('#start')) focusStage();
 }
 function say(text: string, problem = false, action?: HTMLElement) {
+    if (atHome()) return library.say(text, problem);
     message.textContent = text; message.classList.toggle('problem', problem);
     $('toast').hidden = !text || !start.hidden; $('toast').textContent = text;
     if (action) $('toast').append(' ', action);
@@ -275,7 +318,11 @@ async function invite() {
     if (own) $('invite').append(' ', offer(own));
     $('main-open').classList.toggle('quiet', !!own);   // one gold button: the next step
 }
-addEventListener('popstate', () => { if (!view || view.sample) invite(); else if (!follow()) if (readHash()) { const own = linked(readHash()!); say(own ? `This link leads to ${own.title}, which is in your library.` : 'This link belongs to another ROM. Open that ROM to see it.', true, own && offer(own)); } else select(undefined, { push: false }); });
+addEventListener('popstate', () => {
+    if (location.hash === HOME || !readHash() && (!view || view.sample) && library.size) { if (!atHome()) { setHome(true); library.focus(); } return; }
+    if (atHome()) { setHome(false); focusStage(); }
+    if (!view || view.sample) invite(); else if (!follow()) if (readHash()) { const own = linked(readHash()!); say(own ? `This link leads to ${own.title}, which is in your library.` : 'This link belongs to another ROM. Open that ROM to see it.', true, own && offer(own)); } else select(undefined, { push: false });
+});
 
 // ---- Search ----
 const search = $<HTMLInputElement>('search'), results = $('results');
@@ -362,7 +409,7 @@ function step(by: 1 | -1) {
 }
 addEventListener('keydown', e => {
     const target = e.target as HTMLElement;
-    if (e.ctrlKey || e.metaKey || e.altKey || help.open || target.closest('input,select,textarea')) return;
+    if (atHome() || e.ctrlKey || e.metaKey || e.altKey || help.open || target.closest('input,select,textarea')) return;
     const onStage = target === stage.canvas || target === document.body;
     if (onStage && e.key.startsWith('Arrow')) step(e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1);
     else if (onStage && e.key === 'Enter' && selected) stage.fit(selected);
@@ -407,11 +454,16 @@ addEventListener('drop', e => { if (!holds(e)) return; e.preventDefault(); depth
     // The handle has to be asked for before this event is over
     const handle = item?.getAsFileSystemHandle?.().catch(() => null);
     if (file) Promise.resolve(handle).then(h => open(file, { handle: h?.kind === 'file' ? h as FileSystemFileHandle : undefined })); });
-$('look').addEventListener('click', () => { start.hidden = true; $('details').querySelector('#library-here')?.append(library.element); focusStage(); });
+$('look').addEventListener('click', () => { start.hidden = true; focusStage(); });
 
 // ---- Start ----
-$('library-start').append(library.element);
-const listed = library.show();
+// The window waits for the list, so that a visitor with a library does not see it for a moment
+const listed = Promise.race([library.show(), new Promise(r => setTimeout(r, 2500))]);
+listed.then(() => {
+    page.classList.remove('wait'); marks();
+    if (turn || readHash() || atHome()) return;
+    if (library.size) { history.replaceState(null, '', HOME); setHome(true); } else if (location.hash === HOME) history.replaceState(null, '', location.pathname + location.search);
+});
 const made = sample();
 inspect(made.rom, 'Sample').then(result => {
     if ('problem' in result || turn) return;

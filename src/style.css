@@ -78,13 +78,25 @@ dl{display:grid;gap:.4rem;margin:1rem 0}dl div{display:grid;grid-template-column
 #tree .name{border-left:.7rem solid var(--kind);padding-left:.5rem;overflow-wrap:anywhere}#tree small{color:var(--gl-dim);font-size:.9rem;font-weight:400;text-align:right;padding-left:.7rem}
 .twist{align-self:stretch;display:grid;place-items:center}.twist:not(.none)::before{content:"";width:.6rem;height:.8rem;background:var(--gl-dim);clip-path:polygon(0 0,100% 50%,0 100%)}[aria-expanded=true]>.row>.twist::before{rotate:90deg}
 
-/* Your library: on the start page and in the details */
-.library h3{font-size:1.2rem;margin:1.6rem 0 .3rem}.library h3:focus{outline:0}
-.library ul{list-style:none;padding:0;margin:.6rem 0}.library ul>li:not(.row){padding:.7rem 0;border-top:2px solid var(--gl-line)}.library li>:is(b,span){display:block;overflow-wrap:anywhere}
-.library .gl-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0 0!important}.library .trouble{font-weight:600;color:var(--gl-warn)}
-.library .offer{margin-top:.8rem;padding:.2rem .9rem;background:var(--gl-soft);border-left:5px solid var(--gl-rule)}.library .offer .fine{color:var(--gl-ink)}
-.library .row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem 0}
-#start .library p{font-size:1rem;margin:.4rem 0}#invite button{display:block;margin-top:.7rem}
+/* Your library: a page over the map, in the colors of the theme. Entry, covers and empty slot are those of the main site */
+.wait #start{visibility:hidden}main{position:relative}
+#library{position:absolute;inset:0;z-index:6;overflow:auto;background:var(--gl-bg);color:var(--gl-ink);font-size:1.125rem;line-height:1.6}
+#library>div{max-width:76rem;margin:auto;padding:clamp(1.4rem,4vw,3rem) clamp(1rem,4vw,2.5rem) 4rem}
+#library h2{margin:0;font-size:clamp(2rem,4.6vw,3.2rem)}#library h2:focus{outline:0}#library>div>div>h3{font-size:1.6rem;margin:2.8rem 0 .6rem}.lead{max-width:44rem}
+.home :is(#game,#find,#hide,#full,#ask){display:none}.home #tools{margin-left:auto}
+.status:empty{display:none}.status{position:sticky;top:.6rem;z-index:1;width:fit-content;padding:.6rem 1rem;background:var(--gl-raised);border:3px solid var(--gl-rule)}:is(.status.problem,.trouble){font-weight:600;color:var(--gl-warn)}
+.cover{background:var(--gl-shell-raw)}
+.entry{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:clamp(1.6rem,4vw,3.5rem);align-items:center;padding:1.6rem 8px 1.6rem 0}
+.entry h3{font-size:clamp(1.9rem,3.6vw,2.9rem);margin:0 0 .8rem}.entry .gl-cart{--art:15rem}.entry .gl-actions{margin-top:1.2rem}.entry .when{color:var(--gl-dim);font-weight:600;margin:0}
+.covers{list-style:none;padding:0;margin:1.4rem 8px 0 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,17rem),1fr));gap:2.2rem 2rem}.covers p{margin:.9rem 0 0}
+.gl-cart h4{margin-bottom:0}.tags{display:flex;flex-wrap:wrap;gap:.4rem}.gl-cart .when{display:block;font-size:1rem}
+.slot{display:flex;flex-direction:column;justify-content:center;gap:.3rem;height:15.5rem;padding:1.5rem;text-align:center;cursor:pointer;border:3px dashed var(--gl-dim);border-radius:14px 14px 4px 4px}.slot b{font:1.4rem/1.2 var(--gl-label)}.slot:hover{border-color:var(--gl-rule);background:var(--gl-raised)}
+.missing{padding-left:1.2rem;columns:18rem;column-gap:2rem}
+#library details{margin-top:.9rem}#library summary{min-height:2.6rem;display:list-item;align-content:center;font-size:1rem;color:var(--gl-dim);overflow-wrap:anywhere}#library details p{font-size:1rem;margin:.3rem 0 .7rem;overflow-wrap:anywhere}
+.offer{margin-top:1rem;padding:.4rem 1rem .8rem;background:var(--gl-soft);border-left:5px solid var(--gl-rule);font-size:1rem}.offer ul{list-style:none;padding:0}.offer li{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem 0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#invite button{display:block;margin-top:.7rem}
+@media(max-width:48rem){.entry{grid-template-columns:minmax(0,1fr)}.entry .gl-cart{order:-1;--art:9.5rem}.covers .gl-cart{--art:7rem}.slot{height:9rem}}
 
 /* Look inside */
 .look{margin:1.2rem 0}.look [data-part]:empty{display:none}.fields{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:end;margin:.7rem 0}.fields>span:empty{display:none}

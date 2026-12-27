@@ -92,3 +92,9 @@ test('library: without a place for copies the list still works', async () => {
     assert.deepEqual(await library.keep(A, bytes), { result: 'failed' });
     assert.equal((await library.list()).length, 1);
 });
+
+test('library: the last place in a ROM stays when it is opened again', async () => {
+    const { library } = setUp();
+    await library.add(rom(A)); await library.visit(A, 'some_table'); await library.visit(B, 'nowhere'); await library.add(rom(A));
+    assert.deepEqual((await library.list()).map(e => [e.sha1, e.place]), [[A, 'some_table']]);
+});

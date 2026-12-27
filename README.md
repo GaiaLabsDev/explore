@@ -34,7 +34,7 @@ Code that shows a view format to people belongs in `@gaialabs/view`; its README 
 | Folder | What it holds |
 |---|---|
 | `src/` | The page: `rom.ts` reads a ROM, `region-index.ts` says what is where, `grid.ts` and `stage.ts` draw it, `panel.ts` and `outline.ts` describe it, `main.ts` connects them |
-| `src/library.ts` | "Your library": the opened ROMs, their file handles and copies. `library-section.ts` shows it, `copy-worker.ts` writes a copy |
+| `src/library.ts` | "Your library": the opened ROMs, their file handles and copies. `library-page.ts` is its page, `cover.ts` draws the cartridges, `copy-worker.ts` writes a copy |
 | `src/look/` | "Look inside": a worker unpacks and decodes a region with `@gaialabs/core`, `section.ts` shows it with `@gaialabs/view` as tiles, colors, maps, texts, sound and bytes |
 | `src/scene/` | The scene scripts of the Quintet games: which files a scene loads. After [gaia-mapper](https://github.com/Azarem/gaia-mapper). `Board` of `@gaialabs/view` makes pictures of them |
 | `theme/` | The look of all GaiaLabs sites, a copy. `npm run theme` takes over a newer one from GaiaLabsDev.github.io, next to this folder |
@@ -52,8 +52,9 @@ Code that shows a view format to people belongs in `@gaialabs/view`; its README 
 - **Links** are `#game/region/name`, or `#game/region/@offset` in hexadecimal. They hold no ROM data.
 - **Addresses are relative**, so the same build works at any path.
 - **Matched ROMs** are remembered by their SHA-1 in `localStorage`, under `gaialabs-verified-roms`, the list that the other GaiaLabs tools use.
+- **The library is a page**, `#library`. A visitor who has opened a ROM before lands there; a link to a game, or a first visit, shows the start window. It has the entry, cartridges and empty slot of the main site. The covers and the shares are in `maps/shelf.json`, made at build time from the map and the metrics of gaia-games. The last region looked at is remembered for each ROM.
 - **Your library** lists the verified ROMs that were opened, so that they open again without a search for the file, also from a link. The list is in IndexedDB, under `gaialabs-library`. A page never learns the path of a file, so Chrome and Edge keep a file handle there, and elsewhere the visitor can choose to keep a copy (OPFS, folder `roms`). The SHA-1 is checked at every opening. A copy is never removed to make room for another: the page lists them, and the visitor decides. "Forget" also removes the SHA-1 from `gaialabs-verified-roms` and the kept texts and scenes.
-- **A file field is always there**, also where Chrome's own dialog opens on a click: a program can put a file into it. A file that comes that way has no handle, so the page offers a copy.
+- **A file field is always there**, also where Chrome's own dialog opens on a click: a program can put a file into it. A file that comes that way has no handle, so the page offers a copy, when the ROM opens and in the library.
 - **The stage is plain Canvas 2D.** The spike measured no gain from WebGL for this view.
 
 ## The look

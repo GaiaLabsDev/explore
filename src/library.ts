@@ -14,6 +14,8 @@ export interface Entry {
     opened: number;
     handle?: FileSystemFileHandle;
     copy?: boolean;
+    /** The region that was looked at last, as a link names it */
+    place?: string;
 }
 /** Where the list is kept */
 export interface Shelf { all(): Promise<Entry[]>; put(entry: Entry): Promise<void>; remove(sha1?: string): Promise<void> }
@@ -44,10 +46,12 @@ export class Library {
     async #entry(sha1: string) { return (await this.#shelf.all()).find(e => e.sha1 === sha1); }
 
     /** Notes that a ROM was opened. An earlier copy of it stays @param entry with the handle of the file, if the browser gave one */
-    async add(entry: Omit<Entry, 'opened' | 'copy'>): Promise<void> {
+    async add(entry: Omit<Entry, 'opened' | 'copy' | 'place'>): Promise<void> {
         const old = await this.#entry(entry.sha1);
-        await this.#shelf.put({ ...entry, opened: Date.now(), ...old?.copy && { copy: true } });
+        await this.#shelf.put({ ...entry, opened: Date.now(), ...old?.copy && { copy: true }, ...old?.place && { place: old.place } });
     }
+    /** Notes where the visitor is in a ROM */
+    async visit(sha1: string, place: string): Promise<void> { const entry = await this.#entry(sha1); if (entry) await this.#shelf.put({ ...entry, place }); }
 
     /** The file of an entry. Call it on a click: the browser may have to ask the visitor. The caller checks the SHA-1 */
     async file(entry: Entry): Promise<{ file: File; from: 'copy' | 'handle' } | { trouble: Trouble }> {

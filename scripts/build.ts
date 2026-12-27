@@ -6,6 +6,8 @@ import { isBuiltin } from 'node:module';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { build, type Plugin } from 'rolldown';
+import { coverCells, type Share, type ShelfFile } from '../src/cover.ts';
+import { RegionIndex } from '../src/region-index.ts';
 import { gameFiles, readJson } from './lib/game-files.ts';
 import { makeIndex } from './lib/make-index.ts';
 import { fetchGames } from './sources.ts';
@@ -42,7 +44,7 @@ const write = (path: string, value: unknown) => { const text = JSON.stringify(va
 /** The game's own codecs and types, by the path of the bundle */
 const codes: Record<string, string> = {};
 function maps() {
-    const list = [];
+    const list = [], shelf: ShelfFile = {};
     for (const id of readdirSync(join(games.dir, 'games'))) {
         const folder = join(games.dir, 'games', id);
         if (!existsSync(join(folder, 'game.json'))) continue;
@@ -59,11 +61,17 @@ function maps() {
             // What the look worker gives to core: the map without its notes, which decoding does not need
             const map = write(`${dir}/module.json`, Object.fromEntries(Object.entries(gameFiles(folder, region)).filter(([path]) => !path.startsWith('notes/'))));
             for (const [bank, file] of notes) write(`${dir}/notes/${bank}.json`, file);
+            const part = (bytes?: number, of?: number): Share | undefined => bytes === undefined || !of ? undefined : [bytes, of], done = report?.stage === 'setup' ? undefined : report;
+            shelf[`${id}/${region}`] = {
+                cells: coverCells(new RegionIndex(index), report?.rom?.size ?? Math.max(...index.rows.map(r => r[3]))),
+                mapped: part(done?.mapped?.bytes, done?.mapped?.of), named: part(done?.documented?.named?.labels, done?.documented?.named?.of), documented: part(done?.documented?.bytes, done?.documented?.of),
+            };
             list.push({ game: id, region, title: index.title, sha1: index.sha1, unfinished: index.unfinished });
             console.log(`${id} ${region}: ${index.rows.length} regions, ${packed(text)}, for decoding ${packed(map)}, notes for ${notes.size} banks${warnings.map(w => `\n  ${w}`).slice(0, 8).join('')}`);
         }
     }
     write('maps/index.json', { stamp, maps: list });
+    console.log(`Covers of the library: ${packed(write('maps/shelf.json', shelf))}`);
 }
 
 maps();

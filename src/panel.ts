@@ -34,13 +34,12 @@ export function verdict({ info, match, sample }: View): { label: string; tone: '
     };
 }
 
-const share = (n: number, of: number) => { const p = n / of * 100; return p < .1 ? 'under 0.1%' : `${p.toFixed(1)}%`; };
+export const share = (n: number, of: number) => { const p = n / of * 100; return p < .1 ? 'under 0.1%' : n < of && p >= 99.95 ? '99.9%' : `${p.toFixed(1)}%`; };
 export function romPage(view: View): string {
     const { info, index, layout, fast, match, sample } = view, h = info.header, v = verdict(view), totals = index.totals([[0, info.romSize]], KINDS.length);
     const word = (n: number) => `$${hex(n, 4)}`;
     const shares = totals.map((bytes, kind) => ({ bytes, kind })).filter(t => t.bytes > 0).sort((a, b) => b.bytes - a.bytes), percent = (n: number) => share(n, info.romSize);
     return `<div class="gl-window ${v.tone}"><strong>${v.label}</strong><h2 tabindex="-1">${esc(v.title)}</h2><p>${esc(v.text)}</p></div>
-<div id="library-here"></div>
 ${facts([
         ['Header title', h ? esc(h.title) : 'Not found'], ['Layout', h ? `${h.mode}, ${h.fast ? 'fast' : 'slow'}` : 'Unknown'], ['Region and version', h ? `${h.country}, ${h.version}` : 'Unknown'],
         ['ROM size', sizeText(info.romSize)], ['Save memory', h ? h.save : 'Unknown'],
