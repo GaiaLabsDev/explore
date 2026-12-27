@@ -6,7 +6,7 @@ import { KINDS } from './kinds.ts';
 import { indexBefore, type Region, type RegionIndex } from './region-index.ts';
 
 export type Layer = 'kind' | 'variety';
-export interface Scene { rom: Uint8Array; variety: Uint8Array; layout: Layout; fast: boolean; index?: RegionIndex }
+export interface Scene { rom: Uint8Array; variety: Uint8Array; layout: Layout; fast: boolean; index?: RegionIndex; /** Only a map: the bytes are not known, so none are written out */ bare?: boolean }
 interface Events {
     hover(offset: number | undefined, x: number, y: number): void;
     select(offset: number | undefined): void;
@@ -58,6 +58,8 @@ export class Stage {
     selected?: Region; hovered?: Region;
     /** CSS pixels at the bottom that a sheet covers */
     inset = 0;
+    /** CSS pixels at the right that the details cover */
+    right = 0;
     /** Room for the controls above the grid when the whole ROM is shown */
     top = 60;
     grid!: Grid;
@@ -91,7 +93,7 @@ export class Stage {
     }
     #layOut() {
         const { rom, layout } = this.#scene!;
-        this.grid = new Grid(rom.length, bankSize(layout), this.#w / Math.max(1, this.#h - this.inset - this.top));
+        this.grid = new Grid(rom.length, bankSize(layout), (this.#w - this.right) / Math.max(1, this.#h - this.inset - this.top));
         this.repaint();
         this.home(false);
     }
@@ -109,13 +111,14 @@ export class Stage {
 
     // ---- Camera ----
     get scale() { return this.#scale; }
+    get #max() { return this.#scene?.bare ? HEX - 4 : MAX_SCALE; }
     #homeView() {
         const view = this.#fitView({ x: 0, y: 0, w: this.grid.width, h: this.grid.height }, 12, MAX_SCALE, this.top);
         return { ...view, y: view.y - this.top / 2 / view.scale };
     }
     #fitView({ x, y, w, h }: Rect, margin: number, max = MAX_SCALE, top = 0) {
-        const high = Math.max(60, this.#h - this.inset), scale = Math.min(max, Math.max(1, this.#w - 2 * margin) / w, Math.max(1, high - top - 2 * margin) / h);
-        return { x: x + w / 2 - this.#w / 2 / scale, y: y + h / 2 - high / 2 / scale, scale };
+        const high = Math.max(60, this.#h - this.inset), wide = this.#w - this.right, scale = Math.min(max, this.#max, Math.max(1, wide - 2 * margin) / w, Math.max(1, high - top - 2 * margin) / h);
+        return { x: x + w / 2 - wide / 2 / scale, y: y + h / 2 - high / 2 / scale, scale };
     }
     home(animate = true) { if (this.#scene) this.#go(this.#homeView(), animate); }
     fit(region: Region, animate = true) {
@@ -129,13 +132,18 @@ export class Stage {
         const { x, y, w, h } = this.grid.bounds([region.ranges[0]]), s = this.#scale, high = this.#h - this.inset;
         const px = (x - this.#x) * s, py = (y - this.#y) * s, margin = 24;
         const move = (p: number, size: number, room: number) => p >= margin && p + size <= room - margin ? 0 : size > room - 2 * margin ? (p > room - margin || p + size < margin ? p - margin : 0) : p < margin ? p - margin : p + size - room + margin;
-        const dx = move(px, w * s, this.#w), dy = move(py, h * s, high);
+        const dx = move(px, w * s, this.#w - this.right), dy = move(py, h * s, high);
         if (dx || dy) this.#go({ x: this.#x + dx / s, y: this.#y + dy / s, scale: s }, true);
     }
-    zoom(factor: number, px = this.#w / 2, py = (this.#h - this.inset) / 2) {
+    /** Where a region is on the screen, from the corner of the canvas */
+    box(region: Region): Rect {
+        const { x, y, w, h } = this.grid.bounds([region.ranges[0]]), s = this.#scale;
+        return { x: (x - this.#x) * s, y: (y - this.#y) * s, w: w * s, h: h * s };
+    }
+    zoom(factor: number, px = (this.#w - this.right) / 2, py = (this.#h - this.inset) / 2) {
         if (!this.#scene) return;
         this.#stop();
-        const scale = Math.min(MAX_SCALE, Math.max(this.#homeView().scale * .7, this.#scale * factor));
+        const scale = Math.min(this.#max, Math.max(this.#homeView().scale * .7, this.#scale * factor));
         this.#x += px / this.#scale - px / scale; this.#y += py / this.#scale - py / scale; this.#scale = scale;
         this.#clamp(); this.draw(); this.#on.moved();
     }
