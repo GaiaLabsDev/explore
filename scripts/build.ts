@@ -50,6 +50,10 @@ function maps() {
         if (code) codes[`maps/${id}/code`] = join(folder, code);
         for (const region of Object.keys(regions)) {
             const { index, notes, warnings } = makeIndex(gameFiles(folder, region), region), dir = `maps/${id}/${region}`;
+            // A map is finished once its ROM rebuilds byte-exact: the metrics report of gaia-games says so (game.json no
+            // longer has `unfinished`)
+            const report = existsSync(join(games.dir, 'metrics', id, `${region}.json`)) ? readJson(join(games.dir, 'metrics', id, `${region}.json`)) : undefined;
+            index.unfinished ||= !(report?.test === 'pass' && report.rom?.sha1 === index.sha1);
             mkdirSync(join(dist, dir, 'notes'), { recursive: true });
             const text = write(`${dir}/index.json`, index);
             // What the look worker gives to core: the map without its notes, which decoding does not need

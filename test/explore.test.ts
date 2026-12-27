@@ -7,7 +7,7 @@ import { renderNote } from '../scripts/lib/notes.ts';
 import { makeIndex, splitRanges } from '../scripts/lib/make-index.ts';
 import { bankSize, romOffset, snesAddress } from '../src/address.ts';
 import { Grid } from '../src/grid.ts';
-import { KINDS, kindOf } from '../src/kinds.ts';
+import { KINDS, kindOf, kindOfFile } from '../src/kinds.ts';
 import { RegionIndex } from '../src/region-index.ts';
 import { crc32, inspect, sha1Slow, varietyOf } from '../src/rom.ts';
 import { sample } from '../src/sample.ts';
@@ -87,9 +87,38 @@ test('kinds: pointers are tables, structs with code are code', () => {
     assert.equal(kindOf('DialogString'), 'text');
     assert.equal(kindOf('Binary(10)'), 'binary');
     assert.equal(kindOf('Tilemap'), 'map');
-    assert.equal(kindOf('Tileset'), 'gfx');
+    assert.equal(kindOf('Tileset'), 'map');
     assert.equal(kindOf('Palette'), 'palette');
     assert.equal(kindOf('actor-def'), 'data');
+});
+
+test('kinds of files: the type of their file type, then its view, then its name', () => {
+    const want: Array<[string, { type?: string; view?: unknown } | undefined, string]> = [
+        ['Graphics', { type: 'Bitmap' }, 'gfx'],
+        ['SpriteTile', { type: 'Tileset', view: { codec: 'snes-planar' } }, 'map'],   // the type wins over the view
+        ['Spritemap', { type: 'Spritemap' }, 'gfx'],
+        ['Metatiles', { type: 'Tileset' }, 'map'],
+        ['RoomMap', { type: 'Tilemap' }, 'map'],
+        ['Palette', { type: 'Palette' }, 'palette'],
+        ['Song', { type: 'Music' }, 'sound'],
+        ['Sample', { type: 'Sound' }, 'sound'],
+        ['SpcUpload', { type: 'SoundProgram' }, 'sound'],
+        ['Padding', { type: 'Filler' }, 'filler'],
+        ['Mode7Map', { type: 'Binary', view: { codec: 'mode7-map' } }, 'map'],
+        ['PackedGraphics', { type: 'Binary', view: { codec: 'snes-planar', bpp: 4 } }, 'gfx'],
+        ['Colors', { type: 'Binary', view: { codec: 'bgr555' } }, 'palette'],
+        ['SoundDriver', { type: 'Binary' }, 'sound'],
+        ['SpcProgram', { type: 'Binary' }, 'sound'],
+        ['Filler', { type: 'Unknown' }, 'filler'],
+        ['WorldMap', { type: 'Binary' }, 'map'],
+        ['DemoInput', { type: 'Binary' }, 'binary'],
+        ['Unknown', { type: 'Binary' }, 'binary'],
+        ['PackedActorTable', { type: 'Binary' }, 'binary'],
+        ['Gone', undefined, 'binary'],
+        ['Odd', { type: 'Gfx' }, 'binary'],
+        ['TitleGraphics', { type: 'Binary', view: false }, 'gfx'],
+    ];
+    for (const [name, type, kind] of want) assert.equal(kindOfFile(name, type), kind, name);
 });
 
 test('split data keeps to one half of each bank', () => {
