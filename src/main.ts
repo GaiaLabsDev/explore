@@ -121,8 +121,8 @@ function inWorker(bytes: Uint8Array<ArrayBuffer>, name: string): ReturnType<type
 function bareIndex(info: RomInfo): IndexFile {
     const { header } = info, layout = header?.layout ?? 'Hi', rows: Row[] = [];
     if (header) {
-        const row = (name: string, from: number, to: number, kind: 'data' | 'code') => rows.push([0, name, from, to, kindIndex(kind), 0, -1, 0, 0, 0]);
-        row('header_and_vectors', header.at, header.at + 64, 'data');
+        const row = (name: string, from: number, to: number, kind: 'header' | 'code') => rows.push([0, name, from, to, kindIndex(kind), 0, -1, 0, 0, 0]);
+        row('header_and_vectors', header.at, header.at + 64, 'header');
         const targets = info.vectors.map(v => ({ name: `${v.name}_start`, at: romOffset(v.address, layout) })).filter((v): v is { name: string; at: number } => v.at !== undefined && v.at + 16 <= info.romSize && (v.at + 16 <= header.at || v.at >= header.at + 64)).sort((a, b) => a.at - b.at);
         targets.forEach((t, i) => { const next = targets[i + 1]?.at; if (next !== t.at) row(t.name, t.at, Math.min(t.at + 16, next ?? Infinity), 'code'); });
     }
@@ -143,7 +143,7 @@ async function open(file: File) {
         const list = await loadMaps();
         match = list.maps.find(m => m.sha1 === info.sha1); stamp = list.stamp;
         if (match) {
-            const response = await fetch(`maps/${match.game}/${match.region}/index.json?v=${list.stamp}`);
+            const response = await fetch(`maps/${match.game}/${match.region}/index.json?v=${list.stamp}-${INDEX_FORMAT}`);
             if (!response.ok) throw new Error(String(response.status));
             index = await response.json();
         } else index = bareIndex(info);
@@ -251,8 +251,8 @@ results.addEventListener('click', e => { const li = (e.target as HTMLElement).cl
 
 // ---- Controls ----
 function legend() {
-    const used = new Set(view!.index.pieces.map(p => p.region.kind));
-    $('legend').innerHTML = (stage.layer === 'variety' ? VARIETY : KINDS.filter((_, i) => used.has(i) || (i === 0 && !view!.sample))).map(({ color, name }) => `<li><i class="swatch" style="background:${color}"></i>${name}</li>`).join('');
+    const used = new Set(view!.index.totals([[0, view!.info.romSize]], KINDS.length).flatMap((n, kind) => n ? [kind] : []));
+    $('legend').innerHTML = (stage.layer === 'variety' ? VARIETY : KINDS.filter((_, i) => used.has(i))).map(({ color, name }) => `<li><i class="swatch" style="background:${color}"></i>${name}</li>`).join('');
 }
 $<HTMLSelectElement>('layer').addEventListener('change', e => { stage.layer = (e.target as HTMLSelectElement).value as Layer; stage.repaint(); legend(); });
 const patterns = $<HTMLInputElement>('patterns');

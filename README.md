@@ -43,7 +43,8 @@ Code that shows a view format to people belongs in `@gaialabs/view`; its README 
 
 ## How it works
 
-- **The map is made at build time.** `dist/maps/<game>/<region>/index.json` lists every block, part, file and label. The notes are in one file per 64 KiB of ROM and are fetched when a region is opened.
+- **The map is made at build time.** `dist/maps/<game>/<region>/index.json` lists every block, part, file and label, and says of what kind each byte is. The notes are in one file per 64 KiB of ROM and are fetched when a region is opened.
+- **The kinds are those of the main site** (`scripts/lib/kinds.mjs` there): the same ids, names, colors and rules, so both maps of a ROM look alike. A new kind goes into both. `src/kinds.ts` sorts the types, and `scripts/lib/make-index.ts` goes from parts to entries of `types.json`, files and the header, in the order of the site.
 - **Pictures are decoded on demand.** The map says how to show a file (`view`, guide 10 of core). Codecs of one game are in its `types/` folder in gaia-games and are bundled to `dist/maps/<game>/code.js`.
 - **Colors come from the scene scripts** of the ROM where the game has them. Where a palette is a guess, the page says so.
 - **The first look into a ROM** reads all its texts and scenes, which takes seconds. The result is kept in IndexedDB, on the device.

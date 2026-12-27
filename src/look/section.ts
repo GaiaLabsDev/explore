@@ -11,6 +11,7 @@ import type { Decoded, IndexedImageView, PaletteView, Scan, Source, Text, Tilema
 
 const PICKS = 'gaialabs-explore-palettes', MAX_RAW = 0x20000, HEX_STEP = 1024;
 const kindName = (r: Region) => KINDS[r.kind].id;
+const AUDIO = ['music', 'sound', 'spc'], NO_TEXT = [...AUDIO, 'filler', 'mixed', 'gfx', 'sprite', 'tileset', 'tilemap', 'screen', 'palette', 'header'];
 const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : many}`;
 const option = (value: string, text: string, on = false) => `<option value="${esc(value)}"${on ? ' selected' : ''}>${esc(text)}</option>`;
 const field = (label: string, control: string) => `<label class="field">${label} ${control}</label>`;
@@ -33,7 +34,7 @@ export class LookSection {
     constructor(map: MapView, region: Region, look: Look, rom: Uint8Array) {
         this.#map = map; this.region = region; this.#look = look; this.#rom = rom; this.#spec = specOf(map, region);
         const el = this.element; el.className = 'look'; el.setAttribute('aria-label', `Inside ${region.name}`);
-        const id = kindName(region), mapped = !!map.match, tiles = !this.#spec && id !== 'filler' && region.level !== 'label';
+        const id = kindName(region), mapped = !!map.match, tiles = !this.#spec && id !== 'filler' && id !== 'header' && region.level !== 'label';
         el.innerHTML = `<div data-part="view"></div><div data-part="sound"></div><div data-part="texts"></div>
 ${tiles ? `<p data-part="offer"><button type="button" class="gl-button quiet small" data-look="raw">Show the bytes as tiles</button></p>` : ''}
 <details data-part="bytes"><summary>Bytes</summary><p class="fine">As they are in the ROM${region.type && map.index.file.packed.includes(region.type) ? ', still packed' : ''}. Each line starts with its SNES address.</p><pre tabindex="0" aria-label="Bytes of ${esc(region.name)}"></pre><button type="button" class="gl-button quiet small" data-look="more">Show more bytes</button></details>`;
@@ -42,8 +43,8 @@ ${tiles ? `<p data-part="offer"><button type="button" class="gl-button quiet sma
         el.addEventListener('click', e => this.#click(e));
         this.#part('bytes').addEventListener('toggle', () => { if (!this.#hexShown) this.#moreBytes(); });
         if (this.#spec) this.#show(this.#spec);
-        if (mapped && id === 'sound') this.#sound();
-        if (mapped && !['filler', 'gfx', 'palette', 'sound', 'map'].includes(id)) this.#texts();
+        if (mapped && AUDIO.includes(id)) this.#sound();
+        if (mapped && !NO_TEXT.includes(id)) this.#texts();
     }
     /** Stops what still runs when another region is shown */
     close() { this.#turn++; this.#stop(); }
