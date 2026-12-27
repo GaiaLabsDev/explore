@@ -6,7 +6,7 @@ import { KINDS } from './kinds.ts';
 import { indexBefore, type Region, type RegionIndex } from './region-index.ts';
 
 export type Layer = 'kind' | 'variety';
-export interface Scene { rom: Uint8Array; variety: Uint8Array; layout: Layout; fast: boolean; index?: RegionIndex }
+export interface Scene { rom: Uint8Array; variety: Uint8Array; layout: Layout; fast: boolean; index?: RegionIndex; /** Only a map: the bytes are not known, so none are written out */ bare?: boolean }
 interface Events {
     hover(offset: number | undefined, x: number, y: number): void;
     select(offset: number | undefined): void;
@@ -33,11 +33,20 @@ function inPattern(kind: number, x: number, y: number): boolean {
     switch (KINDS[kind].id) {
         case 'data': return x % 8 < 2;
         case 'text': return y % 6 < 2;
+        case 'script': return y % 6 < 2 && x % 12 < 8;
         case 'gfx': return ((x >> 3) + (y >> 3)) % 2 === 0;
-        case 'map': return (x + y) % 10 < 3;
+        case 'sprite': return ((x >> 2) + (y >> 2)) % 2 === 0;
+        case 'tileset': return x % 16 < 2 || y % 16 < 2;
+        case 'tilemap': return (x + y) % 10 < 3;
+        case 'screen': return (x + y) % 20 < 3;
         case 'palette': return x % 8 < 2 || y % 8 < 2;
+        case 'music': return x % 16 < 6 && y % 8 < 3;
         case 'sound': return x % 8 < 3 && y % 8 < 3;
-        case 'binary': return (x - y & 15) < 2;
+        case 'spc': return x % 16 < 2;
+        case 'other': return (x - y & 7) < 2;
+        case 'unknown': return (x - y & 15) < 2;
+        case 'mixed': return (x - y & 15) < 2 || (x + y & 15) < 2;
+        case 'header': return y % 2 === 0;
         default: return false;
     }
 }
@@ -46,9 +55,13 @@ export class Stage {
     readonly canvas: HTMLCanvasElement;
     layer: Layer = 'kind';
     patterns = matchMedia('(prefers-contrast: more), (forced-colors: active)').matches;
+    /** Kinds that stay bright while the others are dark. Empty: all are bright */
+    readonly only = new Set<number>();
     selected?: Region; hovered?: Region;
     /** CSS pixels at the bottom that a sheet covers */
     inset = 0;
+    /** CSS pixels at the right that the details cover */
+    right = 0;
     /** Room for the controls above the grid when the whole ROM is shown */
     top = 60;
     grid!: Grid;
@@ -57,7 +70,7 @@ export class Stage {
     #on: Events;
     #x = 0; #y = 0; #scale = 1; #w = 0; #h = 0; #ratio = 1;
     #tiles: (HTMLCanvasElement | undefined)[] = [];
-    #colors = new Uint32Array(KINDS.length * 512);
+    #colors = new Uint32Array(KINDS.length * 512); #dark = new Uint32Array(256);
     #widths = new Map<string, number>();
     #dirty = false; #flight = 0;
 
@@ -68,6 +81,7 @@ export class Stage {
             const [r, g, b] = rgb(color);
             for (let v = 0; v < 512; v++) { const light = (.62 + (v & 255) / 255 * .38) * (v > 255 ? .68 : 1); this.#colors[kind * 512 + v] = pack(r * light, g * light, b * light); }
         });
+        for (let v = 0; v < 256; v++) { const light = .62 + v / 255 * .38; this.#dark[v] = pack(16 * light, 50 * light, 82 * light); }   // a little lighter than the navy behind the banks
         new ResizeObserver(() => this.#resize()).observe(canvas);
         // A canvas does not wait for fonts: draw again once they are here
         Promise.all([`12px ${FONT}`, `600 12px ${FONT}`, `12px ${LABEL}`, `12px ${MONO}`].map(f => document.fonts.load(f))).then(() => { this.#widths.clear(); this.draw(); }, () => { /* the fonts of the system stay */ });
@@ -82,7 +96,7 @@ export class Stage {
     }
     #layOut() {
         const { rom, layout } = this.#scene!;
-        this.grid = new Grid(rom.length, bankSize(layout), this.#w / Math.max(1, this.#h - this.inset - this.top));
+        this.grid = new Grid(rom.length, bankSize(layout), (this.#w - this.right) / Math.max(1, this.#h - this.inset - this.top));
         this.repaint();
         this.home(false);
     }
@@ -100,13 +114,14 @@ export class Stage {
 
     // ---- Camera ----
     get scale() { return this.#scale; }
+    get #max() { return this.#scene?.bare ? HEX - 4 : MAX_SCALE; }
     #homeView() {
         const view = this.#fitView({ x: 0, y: 0, w: this.grid.width, h: this.grid.height }, 12, MAX_SCALE, this.top);
         return { ...view, y: view.y - this.top / 2 / view.scale };
     }
     #fitView({ x, y, w, h }: Rect, margin: number, max = MAX_SCALE, top = 0) {
-        const high = Math.max(60, this.#h - this.inset), scale = Math.min(max, Math.max(1, this.#w - 2 * margin) / w, Math.max(1, high - top - 2 * margin) / h);
-        return { x: x + w / 2 - this.#w / 2 / scale, y: y + h / 2 - high / 2 / scale, scale };
+        const high = Math.max(60, this.#h - this.inset), wide = this.#w - this.right, scale = Math.min(max, this.#max, Math.max(1, wide - 2 * margin) / w, Math.max(1, high - top - 2 * margin) / h);
+        return { x: x + w / 2 - wide / 2 / scale, y: y + h / 2 - high / 2 / scale, scale };
     }
     home(animate = true) { if (this.#scene) this.#go(this.#homeView(), animate); }
     fit(region: Region, animate = true) {
@@ -120,13 +135,18 @@ export class Stage {
         const { x, y, w, h } = this.grid.bounds([region.ranges[0]]), s = this.#scale, high = this.#h - this.inset;
         const px = (x - this.#x) * s, py = (y - this.#y) * s, margin = 24;
         const move = (p: number, size: number, room: number) => p >= margin && p + size <= room - margin ? 0 : size > room - 2 * margin ? (p > room - margin || p + size < margin ? p - margin : 0) : p < margin ? p - margin : p + size - room + margin;
-        const dx = move(px, w * s, this.#w), dy = move(py, h * s, high);
+        const dx = move(px, w * s, this.#w - this.right), dy = move(py, h * s, high);
         if (dx || dy) this.#go({ x: this.#x + dx / s, y: this.#y + dy / s, scale: s }, true);
     }
-    zoom(factor: number, px = this.#w / 2, py = (this.#h - this.inset) / 2) {
+    /** Where a region is on the screen, from the corner of the canvas */
+    box(region: Region): Rect {
+        const { x, y, w, h } = this.grid.bounds([region.ranges[0]]), s = this.#scale;
+        return { x: (x - this.#x) * s, y: (y - this.#y) * s, w: w * s, h: h * s };
+    }
+    zoom(factor: number, px = (this.#w - this.right) / 2, py = (this.#h - this.inset) / 2) {
         if (!this.#scene) return;
         this.#stop();
-        const scale = Math.min(MAX_SCALE, Math.max(this.#homeView().scale * .7, this.#scale * factor));
+        const scale = Math.min(this.#max, Math.max(this.#homeView().scale * .7, this.#scale * factor));
         this.#x += px / this.#scale - px / scale; this.#y += py / this.#scale - py / scale; this.#scale = scale;
         this.#clamp(); this.draw(); this.#on.moved();
     }
@@ -164,7 +184,7 @@ export class Stage {
         requestAnimationFrame(() => { this.#dirty = false; this.#paint(); });
     }
 
-    #kindColor(kind: number, inBank: number, byte: number) { return this.#colors[kind * 512 + (this.patterns && inPattern(kind, inBank % ROW, inBank / ROW | 0) ? 256 : 0) + byte]; }
+    #kindColor(kind: number, inBank: number, byte: number) { return this.only.size && !this.only.has(kind) ? this.#dark[byte] : this.#colors[kind * 512 + (this.patterns && inPattern(kind, inBank % ROW, inBank / ROW | 0) ? 256 : 0) + byte]; }
     #varietyColor(at: number) {
         const { rom, variety } = this.#scene!, v = variety[at >> 8] / 255 * 3, i = Math.min(2, Math.floor(v)), f = v - i, light = .7 + rom[at] / 255 * .3, [a, b] = [SHADES[i], SHADES[i + 1]];
         return pack((a[0] + (b[0] - a[0]) * f) * light, (a[1] + (b[1] - a[1]) * f) * light, (a[2] + (b[2] - a[2]) * f) * light);
@@ -183,7 +203,7 @@ export class Stage {
                 for (let at = from; at < to; at++) out[at - start] = this.#kindColor(kind, at - start, rom[at]);
             };
             paint(start, end, 0);
-            this.#each(index.pieces, start, end, p => paint(Math.max(start, p.start), Math.min(end, p.end), p.region.kind));
+            this.#each(index.runs, start, end, r => paint(Math.max(start, r.start), Math.min(end, r.end), r.kind));
         }
         tile.getContext('2d')!.putImageData(image, 0, 0);
         return this.#tiles[bank] = tile;
@@ -283,7 +303,7 @@ export class Stage {
                 for (let dx = Math.max(0, Math.floor(this.#x - x)); dx < Math.min(ROW, this.#x + this.#w / s - x); dx++) {
                     const at = bank * this.grid.bankSize + dy * ROW + dx;
                     if (at >= rom.length) continue;
-                    const color = kinds ? this.#kindColor(kinds.at(at, false)?.kind ?? 0, dy * ROW + dx, rom[at]) : this.#varietyColor(at);
+                    const color = kinds ? this.#kindColor(kinds.kindAt(at), dy * ROW + dx, rom[at]) : this.#varietyColor(at);
                     g.fillStyle = isDark(color) ? '#fff' : INK;
                     g.fillText(hex(rom[at], 2), (x + dx + .5 - this.#x) * s, (y + dy + .5 - this.#y) * s);
                 }

@@ -5,7 +5,7 @@ import type { ViewSpec } from './look/types.ts';
 
 export const LEVELS = ['block', 'part', 'file', 'label'] as const;
 export type Level = typeof LEVELS[number];
-export const INDEX_FORMAT = 2;
+export const INDEX_FORMAT = 3;
 
 /**
  * level (LEVELS), name, start, end, kind (KINDS), type, parent (-1: none), group, scene,
@@ -25,6 +25,8 @@ export interface IndexFile {
     /** The game brings code of its own (code.js), for example a view codec */
     code: boolean;
     rows: Row[];
+    /** The kind of every byte of the ROM as runs: length, kind, length, kind. It is more exact than the rows, as a table can hold a palette. Without it each region is of one kind */
+    kinds?: number[];
 }
 export interface Region {
     id: number; level: Level; name: string; start: number; end: number; size: number;
@@ -35,12 +37,15 @@ export interface Region {
     parent?: Region; children: Region[];
 }
 export interface Piece { start: number; end: number; region: Region }
+export interface Run { start: number; end: number; kind: number }
 
 export class RegionIndex {
     readonly regions: Region[] = [];
     /** Blocks without parts, parts and files, piece by piece, in ROM order. Only unfinished maps have some that overlap */
     readonly pieces: Piece[] = [];
     readonly labels: Region[] = [];
+    /** What the bytes are, in ROM order and without overlaps. Gaps are not in the map */
+    readonly runs: Run[] = [];
     readonly file: IndexFile;
     readonly #byName = new Map<string, Region>();
 
@@ -69,6 +74,8 @@ export class RegionIndex {
         this.pieces.sort((a, b) => a.start - b.start);
         this.labels.sort((a, b) => a.start - b.start);
         for (const region of this.regions) region.children.sort((a, b) => a.start - b.start);
+        if (!file.kinds) for (const { start, end, region } of this.pieces) this.runs.push({ start, end, kind: region.kind });
+        else for (let i = 0, start = 0; i < file.kinds.length; i += 2) { const end = start + file.kinds[i]; this.runs.push({ start, end, kind: file.kinds[i + 1] }); start = end; }
     }
 
     named(name: string): Region | undefined { return this.#byName.get(name); }
@@ -91,11 +98,20 @@ export class RegionIndex {
         return offset ? this.at(parseInt(offset[1], 16)) : this.named(name);
     }
 
-    /** Bytes of each kind; entry 0 also counts what no region covers */
-    totals(romSize: number, kinds: number): number[] {
+    /** The kind of a byte; 0 where the map says nothing */
+    kindAt(offset: number): number { const run = lastBefore(this.runs, offset); return run && offset < run.end ? run.kind : 0; }
+
+    /** Bytes of each kind in some ranges; entry 0 also counts what the map does not mention */
+    totals(ranges: [number, number][], kinds: number): number[] {
         const sums = new Array<number>(kinds).fill(0);
-        for (const { start, end, region } of this.pieces) sums[region.kind] += Math.max(0, Math.min(end, romSize) - start);
-        sums[0] += romSize - sums.reduce((a, b) => a + b, 0);
+        for (const [from, to] of ranges) {
+            let known = 0;
+            for (let i = Math.max(0, indexBefore(this.runs, from)); i < this.runs.length && this.runs[i].start < to; i++) {
+                const { start, end, kind } = this.runs[i], n = Math.max(0, Math.min(end, to) - Math.max(start, from));
+                sums[kind] += n; known += n;
+            }
+            sums[0] += to - from - known;
+        }
         return sums;
     }
 }

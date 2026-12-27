@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>GaiaLabs ROM explorer</title>
 <meta name="description" content="Open your own SNES ROM and fly over it: a zoomable map of every bank, with the names and notes of GaiaLabs. The ROM stays on your device.">
+<meta property="og:title" content="GaiaLabs ROM explorer"><meta property="og:type" content="website"><meta property="og:description" content="Maps of whole SNES games, with names and notes for every part. Look at a map, or open your own ROM to see inside.">
+<meta property="og:image" content="https://gaialabsdev.github.io/explore/preview.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A shelf of colored maps, one for each game"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="theme/favicon.ico" sizes="48x48"><link rel="icon" href="theme/favicon-32x32.png" type="image/png"><link rel="apple-touch-icon" href="theme/apple-touch-icon.png">
 <script src="theme/early.js"></script>
 <link rel="stylesheet" href="theme/theme.css">
@@ -13,47 +15,55 @@
 <script type="module" src="theme/theme.js"></script>
 </head>
 <body>
-<div id="page" data-state="start">
+<div id="page" class="wait" data-state="start">
 <header class="gl-bar">
-  <h1><img src="theme/logo.svg" width="165" height="30" alt="GaiaLabs"> <span>ROM explorer</span></h1>
-  <p id="game"><b id="title"></b> <span id="badge" class="gl-tag"></span></p>
-  <div id="find" class="gl-deep"><input id="search" type="search" role="combobox" aria-label="Search the ROM" aria-controls="results" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search names">
+  <h1><a href="../"><img src="theme/logo.svg" width="165" height="30" alt="GaiaLabs, main site"></a> <span>ROM explorer</span></h1>
+  <p id="game"><button type="button" id="about"><b id="title"></b></button> <span id="badge" class="gl-tag"></span></p>
+  <div id="find" class="gl-deep"><input id="search" type="search" role="combobox" aria-label="Search the ROM" aria-controls="results" aria-expanded="false" aria-autocomplete="list" autocomplete="off" spellcheck="false" placeholder="Search">
     <ul id="results" role="listbox" aria-label="Regions found" hidden></ul></div>
   <div id="tools" class="gl-deep">
-    <input type="file" id="file2" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="gl-button quiet small" for="file2">Open a ROM</label>
-    <button type="button" class="gl-button quiet small" id="hide" aria-pressed="false">Hide details</button>
-    <button type="button" class="gl-button quiet small" id="full">Full screen</button>
-    <button type="button" class="gl-button quiet small" id="ask">Keys</button>
+    <button type="button" class="gl-button quiet small" id="back" hidden>Back to the map</button>
+    <a class="gl-button quiet small" id="shelf" href="#library" hidden>Library</a>
+    <details id="menu"><summary>Menu</summary><div>
+      <input type="file" id="file2" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label for="file2">Open a ROM</label>
+      <a href="#maps" id="other">Maps of all games</a>
+      <button type="button" id="full">Full screen</button>
+      <button type="button" id="ask">Help and keys</button>
+      <a href="../">GaiaLabs main site</a>
+      <label hidden class="theme">Theme of the page <select data-gl-picker><option value="auto">Like my computer</option><option value="harbor">Harbor</option><option value="shoreline">Shoreline</option><option value="night">Night shift</option></select></label></div></details>
   </div>
 </header>
 <main>
   <section id="view" class="gl-deep" aria-label="Map of the ROM">
-    <canvas id="stage" tabindex="0" role="application" aria-label="Map of the ROM. Arrow keys move between regions. The Outline tab has the same regions as a list." aria-describedby="live"></canvas>
+    <canvas id="stage" tabindex="0" role="application" aria-label="Map of the ROM. Arrow keys move between regions. The button Outline shows the same regions as a list." aria-describedby="live"></canvas>
     <div id="card" aria-hidden="true" hidden></div>
     <div id="controls">
       <div class="zoom"><button type="button" id="in" aria-label="Zoom in">+</button><button type="button" id="out" aria-label="Zoom out">−</button><button type="button" id="home">Whole ROM</button><span id="zoom" aria-hidden="true"></span></div>
-      <details id="layers"><summary>Colors</summary>
+      <details id="layers"><summary>Legend</summary><div>
         <label>Show <select id="layer"><option value="kind">What it holds</option><option value="variety">How varied the bytes are</option></select></label>
-        <ul id="legend"></ul>
-        <label><input type="checkbox" id="patterns"> Add patterns to the colors</label>
-        <label hidden>Theme of the page <select data-gl-picker><option value="auto">Like my computer</option><option value="harbor">Harbor</option><option value="shoreline">Shoreline</option><option value="night">Night shift</option></select></label></details>
+        <p class="fine" id="legend-help">Press kinds to show only those.</p><button type="button" class="gl-button quiet small" id="all" hidden>Show all kinds</button><ul id="legend"></ul>
+        <label><input type="checkbox" id="patterns"> Add patterns to the colors</label></div></details>
+      <button type="button" id="list">Outline</button>
     </div>
     <div id="start" class="gl-window game gl-deep">
       <h2>Look inside your own SNES ROM</h2>
       <p>Open a ROM and fly over the whole cartridge, from its banks down to single bytes. For games that GaiaLabs has mapped, every part has its name, and many have a note on what they do.</p>
-      <p id="invite"></p>
-      <p class="gl-actions"><input type="file" id="file" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="gl-button" for="file">Open a ROM</label> <button type="button" class="gl-button quiet" id="look">Try the sample behind this</button></p>
-      <p class="fine">Or drop a file anywhere on this page. The ROM stays on your device: nothing of it is uploaded.</p>
       <p id="message" role="status"></p>
-      <p class="fine">No ROMs are provided here. GaiaLabs is a fan project, not affiliated with the rights holders of the games. <a href="https://github.com/GaiaLabsDev/gaia-games">See which games are mapped</a>.</p>
+      <p class="gl-actions"><input type="file" id="file" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="gl-button" id="main-open" for="file">Open a ROM</label></p>
+      <p class="fine">Or drop a file anywhere on this page. The ROM stays on your device: nothing of it is uploaded.</p>
+      <div id="maps" hidden><h3>Or look at a map first</h3><p>The names, notes and kinds of data of these games are here to read without a ROM.</p><ul></ul></div>
+      <p id="own" hidden><a href="#library">See your library</a></p>
+      <p class="fine">No ROMs are provided here. GaiaLabs is a fan project, not affiliated with the rights holders of the games. The maps come from <a href="https://github.com/GaiaLabsDev/gaia-games">gaia-games</a>.</p>
     </div>
-    <p id="toast" role="status" hidden></p>
+    <div id="toast" hidden><p role="status"></p><button type="button" class="x" aria-label="Close this message"></button></div>
+    <section id="pick" aria-label="Selected" hidden></section>
   </section>
-  <aside id="panel" aria-label="Details" data-height="peek">
+  <aside id="panel" aria-label="Details" data-height="half" hidden>
     <button type="button" id="sheet" aria-label="Make the details larger"><i></i></button>
-    <div id="tabs" role="tablist" aria-label="Details"><button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="true">Details</button><button type="button" role="tab" id="tab-tree" aria-controls="tree" aria-selected="false" tabindex="-1">Outline</button></div>
+    <div id="head"><div id="tabs" role="tablist" aria-label="Details"><button type="button" role="tab" id="tab-details" aria-controls="details" aria-selected="true">Details</button><button type="button" role="tab" id="tab-tree" aria-controls="tree" aria-selected="false" tabindex="-1">Outline</button></div><button type="button" id="pin" aria-pressed="false">Keep open</button><button type="button" class="x" id="shut" aria-label="Close the details"></button></div>
     <div id="scroll"><div id="details" role="tabpanel" aria-labelledby="tab-details"></div><ul id="tree" role="tree" aria-label="Regions of the ROM" hidden></ul></div>
   </aside>
+  <section id="library" aria-labelledby="library-title" hidden></section>
 </main>
 <p id="live" aria-live="polite"></p>
 <dialog id="help" class="gl-window game gl-deep" aria-labelledby="help-title"><h2 id="help-title">Keys and gestures</h2>
@@ -66,9 +76,10 @@
 <div><dt><kbd>Enter</kbd></dt><dd>Zoom to the selected region</dd></div>
 <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Zoom out or in</dd></div>
 <div><dt><kbd>0</kbd></dt><dd>Whole ROM</dd></div>
+<div><dt><kbd>d</kbd></dt><dd>Open or close the details</dd></div>
 <div><dt><kbd>/</kbd></dt><dd>Search</dd></div>
 <div><dt><kbd>f</kbd></dt><dd>Full screen</dd></div>
-<div><dt><kbd>Esc</kbd></dt><dd>Clear the selection</dd></div>
+<div><dt><kbd>Esc</kbd></dt><dd>Close the details, then clear the selection</dd></div>
 <div><dt><kbd>?</kbd></dt><dd>This list</dd></div>
 </dl><form method="dialog"><button class="gl-button small">Close</button></form></dialog>
 </div>
