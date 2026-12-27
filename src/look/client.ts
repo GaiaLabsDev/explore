@@ -1,5 +1,5 @@
 // The page's side of the look worker: starts it when something is first looked at, and keeps what it gave.
-import type { Decoded, Scan, Sound, Source, Start, ViewSpec } from './types.ts';
+import type { Decoded, Music, Scan, Sound, Source, Start, ViewSpec } from './types.ts';
 
 const DB = 'gaialabs-explore', STORE = 'scans', KEEP = 4;
 const done = <T>(r: IDBRequest<T>) => new Promise<T>((yes, no) => { r.onsuccess = () => yes(r.result); r.onerror = () => no(r.error); });
@@ -48,6 +48,11 @@ export class Look {
     }
     decode(source: Source, spec?: ViewSpec): Promise<Decoded> { return this.#keep(JSON.stringify([source, spec]), () => this.#ask('decode', { source, spec })); }
     sound(source: Source): Promise<Sound | undefined> { return this.#keep(JSON.stringify(['sound', source]), () => this.#ask('sound', { source })); }
+
+    /** Whether the songs of this ROM can be played */
+    playable(): Promise<boolean> { return this.#keep('playable', () => this.#ask('playable')); }
+    /** @param from in samples: 0 or where the last stretch ended */
+    music(file: string, from: number, seconds: number): Promise<Music> { return this.#ask('music', { file, from, seconds }); }
 
     /** All texts and scenes of the ROM. It takes seconds, so the result is kept in the browser's own store */
     scan(): Promise<Scan> {

@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>GaiaLabs ROM explorer</title>
 <meta name="description" content="Open your own SNES ROM and fly over it: a zoomable map of every bank, with the names and notes of GaiaLabs. The ROM stays on your device.">
+<meta property="og:title" content="GaiaLabs ROM explorer"><meta property="og:type" content="website"><meta property="og:description" content="Maps of whole SNES games, with names and notes for every part. Look at a map, or open your own ROM to see inside.">
+<meta property="og:image" content="https://gaialabsdev.github.io/explore/preview.png"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta property="og:image:alt" content="A shelf of colored maps, one for each game"><meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="theme/favicon.ico" sizes="48x48"><link rel="icon" href="theme/favicon-32x32.png" type="image/png"><link rel="apple-touch-icon" href="theme/apple-touch-icon.png">
 <script src="theme/early.js"></script>
 <link rel="stylesheet" href="theme/theme.css">
@@ -39,7 +41,7 @@
       <div class="zoom"><button type="button" id="in" aria-label="Zoom in">+</button><button type="button" id="out" aria-label="Zoom out">−</button><button type="button" id="home">Whole ROM</button><span id="zoom" aria-hidden="true"></span></div>
       <details id="layers"><summary>Legend</summary><div>
         <label>Show <select id="layer"><option value="kind">What it holds</option><option value="variety">How varied the bytes are</option></select></label>
-        <ul id="legend"></ul>
+        <p class="fine" id="legend-help">Press kinds to show only those.</p><button type="button" class="gl-button quiet small" id="all" hidden>Show all kinds</button><ul id="legend"></ul>
         <label><input type="checkbox" id="patterns"> Add patterns to the colors</label></div></details>
       <button type="button" id="list">Outline</button>
     </div>

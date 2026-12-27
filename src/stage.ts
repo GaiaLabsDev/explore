@@ -55,6 +55,8 @@ export class Stage {
     readonly canvas: HTMLCanvasElement;
     layer: Layer = 'kind';
     patterns = matchMedia('(prefers-contrast: more), (forced-colors: active)').matches;
+    /** Kinds that stay bright while the others are dark. Empty: all are bright */
+    readonly only = new Set<number>();
     selected?: Region; hovered?: Region;
     /** CSS pixels at the bottom that a sheet covers */
     inset = 0;
@@ -68,7 +70,7 @@ export class Stage {
     #on: Events;
     #x = 0; #y = 0; #scale = 1; #w = 0; #h = 0; #ratio = 1;
     #tiles: (HTMLCanvasElement | undefined)[] = [];
-    #colors = new Uint32Array(KINDS.length * 512);
+    #colors = new Uint32Array(KINDS.length * 512); #dark = new Uint32Array(256);
     #widths = new Map<string, number>();
     #dirty = false; #flight = 0;
 
@@ -79,6 +81,7 @@ export class Stage {
             const [r, g, b] = rgb(color);
             for (let v = 0; v < 512; v++) { const light = (.62 + (v & 255) / 255 * .38) * (v > 255 ? .68 : 1); this.#colors[kind * 512 + v] = pack(r * light, g * light, b * light); }
         });
+        for (let v = 0; v < 256; v++) { const light = .62 + v / 255 * .38; this.#dark[v] = pack(16 * light, 50 * light, 82 * light); }   // a little lighter than the navy behind the banks
         new ResizeObserver(() => this.#resize()).observe(canvas);
         // A canvas does not wait for fonts: draw again once they are here
         Promise.all([`12px ${FONT}`, `600 12px ${FONT}`, `12px ${LABEL}`, `12px ${MONO}`].map(f => document.fonts.load(f))).then(() => { this.#widths.clear(); this.draw(); }, () => { /* the fonts of the system stay */ });
@@ -181,7 +184,7 @@ export class Stage {
         requestAnimationFrame(() => { this.#dirty = false; this.#paint(); });
     }
 
-    #kindColor(kind: number, inBank: number, byte: number) { return this.#colors[kind * 512 + (this.patterns && inPattern(kind, inBank % ROW, inBank / ROW | 0) ? 256 : 0) + byte]; }
+    #kindColor(kind: number, inBank: number, byte: number) { return this.only.size && !this.only.has(kind) ? this.#dark[byte] : this.#colors[kind * 512 + (this.patterns && inPattern(kind, inBank % ROW, inBank / ROW | 0) ? 256 : 0) + byte]; }
     #varietyColor(at: number) {
         const { rom, variety } = this.#scene!, v = variety[at >> 8] / 255 * 3, i = Math.min(2, Math.floor(v)), f = v - i, light = .7 + rom[at] / 255 * .3, [a, b] = [SHADES[i], SHADES[i + 1]];
         return pack((a[0] + (b[0] - a[0]) * f) * light, (a[1] + (b[1] - a[1]) * f) * light, (a[2] + (b[2] - a[2]) * f) * light);

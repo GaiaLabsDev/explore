@@ -6,10 +6,12 @@ import { isBuiltin } from 'node:module';
 import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { build, type Plugin } from 'rolldown';
+import { encodePng } from '@gaialabs/view';
 import { coverCells, type Covers } from '../src/cover.ts';
 import { RegionIndex } from '../src/region-index.ts';
 import { gameFiles, readJson } from './lib/game-files.ts';
 import { makeIndex } from './lib/make-index.ts';
+import { previewPicture } from './lib/preview-picture.ts';
 import { fetchGames } from './sources.ts';
 
 const root = join(import.meta.dirname, '..'), dist = join(root, 'dist');
@@ -43,7 +45,7 @@ const write = (path: string, value: unknown) => { const text = JSON.stringify(va
 
 /** The game's own codecs and types, by the path of the bundle */
 const codes: Record<string, string> = {};
-function maps() {
+async function maps() {
     const list = [], covers: Covers = {};
     for (const id of readdirSync(join(games.dir, 'games'))) {
         const folder = join(games.dir, 'games', id);
@@ -68,9 +70,10 @@ function maps() {
     }
     write('maps/index.json', { stamp, maps: list });
     console.log(`Covers of the library: ${packed(write('maps/covers.json', covers))}`);
+    writeFileSync(join(dist, 'preview.png'), await encodePng(previewPicture(covers)));
 }
 
-maps();
+await maps();
 await Promise.all([
     bundle({ main: 'src/main.ts', 'rom-worker': 'src/rom-worker.ts', 'copy-worker': 'src/copy-worker.ts', 'look-worker': 'src/look/worker.ts' }, dist),
     ...Object.entries(codes).map(([name, file]) => bundle({ [name]: file }, dist)),

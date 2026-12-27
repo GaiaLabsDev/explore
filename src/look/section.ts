@@ -5,6 +5,7 @@ import { hex, snesAddress } from '../address.ts';
 import { KINDS } from '../kinds.ts';
 import { esc, regionHref, sizeText, type View as MapView } from '../panel.ts';
 import type { Region } from '../region-index.ts';
+import { Song } from '../music/output.ts';
 import { scenesOf, type Scene } from '../scene/commands.ts';
 import type { Look } from './client.ts';
 import type { Decoded, IndexedImageView, PaletteView, Scan, Source, Text, TilemapView, ViewSpec } from './types.ts';
@@ -29,7 +30,7 @@ export class LookSection {
     readonly #map: MapView; readonly #look: Look; readonly #rom: Uint8Array;
     readonly #spec?: ViewSpec;
     #raw = false; #zoom = 3; #decoded?: Decoded; #choice = ''; #row = 'auto'; #scale = 1; #hexShown = 0; #turn = 0;
-    #scenes: Scene[] = []; #board?: Board; #audio?: { context: AudioContext; node: AudioBufferSourceNode };
+    #scenes: Scene[] = []; #board?: Board; #audio?: { context: AudioContext; node: AudioBufferSourceNode }; #song?: Song; #clock?: ReturnType<typeof setInterval>;
 
     constructor(map: MapView, region: Region, look: Look, rom: Uint8Array) {
         this.#map = map; this.region = region; this.#look = look; this.#rom = rom; this.#spec = specOf(map, region);
@@ -43,11 +44,12 @@ ${tiles ? `<p data-part="offer"><button type="button" class="gl-button quiet sma
         el.addEventListener('click', e => this.#click(e));
         this.#part('bytes').addEventListener('toggle', () => { if (!this.#hexShown) this.#moreBytes(); });
         if (this.#spec) this.#show(this.#spec);
-        if (mapped && AUDIO.includes(id)) this.#sound();
+        if (mapped && id === 'music' && region.level === 'file') this.#music();
+        else if (mapped && AUDIO.includes(id)) this.#sound();
         if (mapped && !NO_TEXT.includes(id)) this.#texts();
     }
     /** Stops what still runs when another region is shown */
-    close() { this.#turn++; this.#stop(); }
+    close() { this.#turn++; this.#stop(); this.#endSong(); }
 
     #part(name: string) { return this.element.querySelector<HTMLElement>(`[data-part=${name}]`)!; }
     #busy(part: HTMLElement, text: string) { part.setAttribute('aria-busy', 'true'); part.innerHTML = `<p class="fine">${text}</p>`; }
@@ -208,6 +210,33 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
         } catch (e) { clearTimeout(wait); this.#ready(part, `<p class="fine">The texts could not be read: ${esc((e as Error).message)}</p>`); }
     }
 
+    // ---- Songs ----
+    async #music() {
+        const part = this.#part('sound'), own = this.#turn;
+        if (!await this.#look.playable().catch(() => false) || own !== this.#turn) return;
+        this.#ready(part, `<h3>Listen</h3><p class="fine">The sound program of the game plays this from your ROM, as the console does. A song that repeats in the game repeats here too.</p>
+<div class="fields"><button type="button" class="gl-button sea small" data-look="song">Play</button><button type="button" class="gl-button quiet small" data-look="again" hidden>From the start</button><span data-out="time" hidden></span></div><p class="fine" data-out="song" role="status"></p>`);
+    }
+    #songState() {
+        const part = this.#part('sound'), song = this.#song, time = part.querySelector<HTMLElement>('[data-out=time]')!, s = Math.floor(song?.time ?? 0);
+        part.querySelector('[data-look=song]')!.textContent = song?.playing ? 'Pause' : 'Play';
+        part.querySelector<HTMLElement>('[data-look=again]')!.hidden = time.hidden = !song;
+        time.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+        if (song && s >= 3) part.querySelector('[data-out=song]')!.textContent = song.notes ? '' : 'No note has started so far. Some entries are there to stop the music.';
+    }
+    async #playSong(again: boolean) {
+        if (again) this.#endSong();
+        if (this.#song) await (this.#song.playing ? this.#song.pause() : this.#song.resume());
+        else {
+            this.#song = new Song((from, seconds) => this.#look.music(this.region.name, from, seconds), e => { this.#endSong(); this.#songState(); this.#part('sound').querySelector('[data-out=song]')!.textContent = `This song could not be played: ${e.message}`; });
+            this.#part('sound').querySelector('[data-out=song]')!.textContent = '';
+            await this.#song.resume();
+            this.#clock = setInterval(() => this.#songState(), 250);
+        }
+        if (this.#song) this.#songState();
+    }
+    #endSong() { clearInterval(this.#clock); this.#song?.close(); this.#song = undefined; }
+
     // ---- Sounds ----
     async #sound() {
         const part = this.#part('sound');
@@ -260,6 +289,7 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
         if (button?.dataset.look === 'raw') { this.#raw = true; this.#part('offer').hidden = true; this.#show({ codec: 'snes-planar', bpp: 4 }); }
         if (button?.dataset.look === 'more') this.#moreBytes();
         if (button?.dataset.look === 'play') this.#play(button);
+        if (button?.dataset.look === 'song' || button?.dataset.look === 'again') this.#playSong(button.dataset.look === 'again');
         if (t instanceof HTMLCanvasElement && t.closest('.sheet') && view && view.format !== 'palette') {
             const box = t.getBoundingClientRect(), m = e as MouseEvent, x = Math.floor((m.clientX - box.left) / box.width * t.width / this.#cell.w), y = Math.floor((m.clientY - box.top) / box.height * t.height / this.#cell.h), n = y * this.#across() + x;
             const input = this.element.querySelector<HTMLInputElement>('[data-look=tile],[data-look=cell]')!;
