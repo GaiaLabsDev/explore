@@ -78,6 +78,14 @@ dl{display:grid;gap:.4rem;margin:1rem 0}dl div{display:grid;grid-template-column
 #tree .name{border-left:.7rem solid var(--kind);padding-left:.5rem;overflow-wrap:anywhere}#tree small{color:var(--gl-dim);font-size:.9rem;font-weight:400;text-align:right;padding-left:.7rem}
 .twist{align-self:stretch;display:grid;place-items:center}.twist:not(.none)::before{content:"";width:.6rem;height:.8rem;background:var(--gl-dim);clip-path:polygon(0 0,100% 50%,0 100%)}[aria-expanded=true]>.row>.twist::before{rotate:90deg}
 
+/* Your library: on the start page and in the details */
+.library h3{font-size:1.2rem;margin:1.6rem 0 .3rem}.library h3:focus{outline:0}
+.library ul{list-style:none;padding:0;margin:.6rem 0}.library ul>li:not(.row){padding:.7rem 0;border-top:2px solid var(--gl-line)}.library li>:is(b,span){display:block;overflow-wrap:anywhere}
+.library .gl-actions{display:flex;flex-wrap:wrap;gap:.5rem;margin:.5rem 0 0!important}.library .trouble{font-weight:600;color:var(--gl-warn)}
+.library .offer{margin-top:.8rem;padding:.2rem .9rem;background:var(--gl-soft);border-left:5px solid var(--gl-rule)}.library .offer .fine{color:var(--gl-ink)}
+.library .row{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.5rem;padding:.3rem 0}
+#start .library p{font-size:1rem;margin:.4rem 0}#invite button{display:block;margin-top:.7rem}
+
 /* Look inside */
 .look{margin:1.2rem 0}.look [data-part]:empty{display:none}.fields{display:flex;flex-wrap:wrap;gap:.6rem 1rem;align-items:end;margin:.7rem 0}.fields>span:empty{display:none}
 .field{display:inline-grid;gap:.2rem;color:var(--gl-dim);max-width:100%}.field :is(select,input){color:var(--gl-ink)}.field input{width:7rem}

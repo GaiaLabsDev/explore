@@ -68,7 +68,7 @@ function maps() {
 
 maps();
 await Promise.all([
-    bundle({ main: 'src/main.ts', 'rom-worker': 'src/rom-worker.ts', 'look-worker': 'src/look/worker.ts' }, dist),
+    bundle({ main: 'src/main.ts', 'rom-worker': 'src/rom-worker.ts', 'copy-worker': 'src/copy-worker.ts', 'look-worker': 'src/look/worker.ts' }, dist),
     ...Object.entries(codes).map(([name, file]) => bundle({ [name]: file }, dist)),
     bundle({ spike: 'spike/spike.ts', 'core-worker': 'spike/core-worker.ts' }, join(dist, 'spike')),
 ]);

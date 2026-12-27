@@ -42,9 +42,10 @@
       <h2>Look inside your own SNES ROM</h2>
       <p>Open a ROM and fly over the whole cartridge, from its banks down to single bytes. For games that GaiaLabs has mapped, every part has its name, and many have a note on what they do.</p>
       <p id="invite"></p>
-      <p class="gl-actions"><input type="file" id="file" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="gl-button" for="file">Open a ROM</label> <button type="button" class="gl-button quiet" id="look">Try the sample behind this</button></p>
+      <p class="gl-actions"><input type="file" id="file" class="file" accept=".sfc,.smc,.fig,.swc,.bin"><label class="gl-button" id="main-open" for="file">Open a ROM</label> <button type="button" class="gl-button quiet" id="look">Try the sample behind this</button></p>
       <p class="fine">Or drop a file anywhere on this page. The ROM stays on your device: nothing of it is uploaded.</p>
       <p id="message" role="status"></p>
+      <div id="library-start"></div>
       <p class="fine">No ROMs are provided here. GaiaLabs is a fan project, not affiliated with the rights holders of the games. <a href="https://github.com/GaiaLabsDev/gaia-games">See which games are mapped</a>.</p>
     </div>
     <p id="toast" role="status" hidden></p>

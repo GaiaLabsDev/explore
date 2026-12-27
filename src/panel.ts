@@ -5,7 +5,7 @@ import type { Region, RegionIndex } from './region-index.ts';
 import type { RomInfo } from './rom.ts';
 
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
-export const sizeText = (n: number) => n >= 0x100000 ? `${+(n / 0x100000).toFixed(2)} MiB` : n >= 10240 ? `${+(n / 1024).toFixed(1)} KiB` : `${n.toLocaleString('en')} ${n === 1 ? 'byte' : 'bytes'}`;
+export const sizeText = (n: number) => n >= 0x40000000 ? `${+(n / 0x40000000).toFixed(1)} GiB` : n >= 0x100000 ? `${+(n / 0x100000).toFixed(2)} MiB` : n >= 10240 ? `${+(n / 1024).toFixed(1)} KiB` : `${n.toLocaleString('en')} ${n === 1 ? 'byte' : 'bytes'}`;
 const swatch = (kind: number) => `<i class="swatch" style="background:${KINDS[kind].color}"></i>`;
 const facts = (list: [string, string][]) => `<dl>${list.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('')}</dl>`;
 const LEVEL = { block: 'Block', part: 'Part of a block', file: 'File', label: 'Label' };
@@ -39,6 +39,7 @@ export function romPage(view: View): string {
     const word = (n: number) => `$${hex(n, 4)}`;
     const shares = totals.map((bytes, kind) => ({ bytes, kind })).filter(t => t.bytes > 0).sort((a, b) => b.bytes - a.bytes), percent = (n: number) => { const p = n / info.romSize * 100; return p < .1 ? 'under 0.1%' : `${p.toFixed(1)}%`; };
     return `<div class="gl-window ${v.tone}"><strong>${v.label}</strong><h2 tabindex="-1">${esc(v.title)}</h2><p>${esc(v.text)}</p></div>
+<div id="library-here"></div>
 ${facts([
         ['Header title', h ? esc(h.title) : 'Not found'], ['Layout', h ? `${h.mode}, ${h.fast ? 'fast' : 'slow'}` : 'Unknown'], ['Region and version', h ? `${h.country}, ${h.version}` : 'Unknown'],
         ['ROM size', sizeText(info.romSize)], ['Save memory', h ? h.save : 'Unknown'],
