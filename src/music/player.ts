@@ -1,19 +1,16 @@
-// Plays a song with the game's own sound program: puts both into the sound chip the way the game does, and records what comes out. No DOM here.
-import { SoundDsp } from './dsp.ts';
-import { Spc700 } from './spc700.ts';
+// Plays a song with the game's own sound program: puts both into the sound chip of @gaialabs/view the way the game does. No DOM here.
+import { CHIP_RATE, SoundChip, type Stereo, type Upload } from '@gaialabs/view';
 
-export const RATE = 32000;
-const CYCLES = 32;   // of the processor for each sample
+export const RATE = CHIP_RATE;
 const word = (b: Uint8Array, at: number) => b[at] | b[at + 1] << 8;
 
-export interface Record { to: number; data: Uint8Array }
 /** Records for the memory of the chip, the place behind them, and the numbers of the samples that follow there */
-export interface Stream { records: Record[]; end: number; samples: number[] }
+export interface Stream { records: Upload[]; end: number; samples: number[] }
 
 /** Reads [size][address][bytes] until a size of 0, then a list of samples if there is one.
  *  @param early the list begins in the place of the last address, as in Soul Blazer */
 export function readStream(b: Uint8Array, at = 0, early = false): Stream | undefined {
-    const records: Record[] = [];
+    const records: Upload[] = [];
     while (at + 4 <= b.length) {
         const size = word(b, at), to = word(b, at + 2); at += 4;
         if (!size) { if (early) at -= 2; const n = b[at] ?? 0; return { records, end: to, samples: at + 1 + n <= b.length ? [...b.subarray(at + 1, at + 1 + n)] : [] }; }
@@ -24,7 +21,7 @@ export function readStream(b: Uint8Array, at = 0, early = false): Stream | undef
 
 /** What the sound chip gets before the first song */
 export interface Setup {
-    program: Record[]; start: number;
+    program: Upload[]; start: number;
     /** A stream that every song builds on: more code, sounds that all songs share */
     base?: Stream;
     /** Where samples go when the streams do not say it */
@@ -58,53 +55,26 @@ export function findSetup(rom: Uint8Array): Setup | undefined {
 export type SampleOf = (n: number) => Uint8Array;
 
 export class Player {
-    readonly dsp = new SoundDsp(); readonly cpu = new Spc700(this.dsp);
-    /** Samples made so far */
-    time = 0;
-    #owed = 0;
-
-    #free?: number; readonly #play: number;
+    readonly #chip: SoundChip; #free?: number; readonly #play: number; #began = 0;
 
     constructor({ program, start, base, free, play }: Setup, sampleOf: SampleOf) {
-        this.dsp.attach(this.cpu.ram); this.cpu.pc = start; this.#free = free; this.#play = play;
-        for (const { to, data } of program) this.cpu.ram.set(data, to);
-        this.#run(RATE / 10);
+        this.#chip = new SoundChip(program, start); this.#free = free; this.#play = play;
         if (base) { const end = this.load(base, sampleOf); if (free) this.#free = end; }
     }
-    #step() { this.#owed += CYCLES; if (this.#owed > 0) this.#owed -= this.cpu.run(this.#owed); this.dsp.step(); }
-    #run(samples: number) { for (let i = 0; i < samples; i++) this.#step(); }
-    /** Goes on a little after the answer: the program answers before it reads the byte, and the console is slower than this */
-    #until(what: string, done: () => boolean) { for (let i = 0; i < RATE; i++) { const there = done(); this.cpu.run(CYCLES); this.dsp.step(); if (there) return; } throw new Error(`The sound program does not answer (${what})`); }
-
-    /** One session of the upload protocol. The program hands over to its loader when it reads $FF */
-    #send(records: Record[], end: number) {
-        const { toChip: out, fromChip: back } = this.cpu;
-        out[0] = 0xff;
-        this.#until('start', () => back[0] === 0xaa && back[1] === 0xbb);
-        let count = 0xcc;
-        for (const { to, data } of [...records, { to: end, data: new Uint8Array(0) }]) {
-            out[2] = to & 255; out[3] = to >> 8; out[1] = data.length ? 1 : 0; out[0] = count;
-            this.#until('record', () => back[0] === count);
-            for (let i = 0; i < data.length; i++) { out[1] = data[i]; out[0] = i; this.#until('byte', () => back[0] === (i & 255)); }
-            count = data.length + 2 & 255 || 2;
-        }
-        out.fill(0);
-        this.#run(RATE / 60 * 3);
-    }
+    /** Samples made since the song started */
+    get time() { return this.#chip.frames - this.#began; }
+    /** The voices, to hear of each note that starts */
+    get dsp() { return this.#chip.dsp; }
     /** @param sampleOf the bytes of a sample by its number */
     load({ records, end, samples }: Stream, sampleOf: SampleOf): number {
-        this.#send(records, end);
+        this.#chip.send(records, end);
         let to = this.#free ?? end, size = 0;
-        const list: Record[] = [];
+        const list: Upload[] = [];
         for (const n of samples) { to += size; if (n & 128) continue; const data = sampleOf(n); size = data.length; list.push({ to, data }); }
-        this.#send(list, to + size);
+        this.#chip.send(list, to + size);
         return to + size;
     }
-    start() { this.cpu.toChip[0] = this.#play; this.time = 0; }
+    start() { this.#chip.port(0, this.#play); this.#began = this.#chip.frames; }
     /** The next stretch of the song */
-    record(samples: number): { left: Float32Array<ArrayBuffer>; right: Float32Array<ArrayBuffer> } {
-        const left = new Float32Array(samples), right = new Float32Array(samples);
-        for (let i = 0; i < samples; i++) { this.#step(); left[i] = this.dsp.left / 32768; right[i] = this.dsp.right / 32768; this.time++; }
-        return { left, right };
-    }
+    record(samples: number): Stereo { return this.#chip.render(samples); }
 }
