@@ -1,7 +1,7 @@
 // Makes the region index and the notes of one region of a game from its folder in gaia-games.
 import { gameModuleFromFiles } from '@gaialabs/core';
 import { romOffset, type Layout } from '../../src/address.ts';
-import { kindIndex, kindOf, type KindId } from '../../src/kinds.ts';
+import { kindIndex, kindOf, kindOfFile, type KindId } from '../../src/kinds.ts';
 import { INDEX_FORMAT, LEVELS, lastBefore, type IndexFile, type Level, type Row } from '../../src/region-index.ts';
 import { renderNote } from './notes.ts';
 
@@ -38,6 +38,7 @@ export function makeIndex(files: Record<string, unknown>, region: string): MadeI
     const views: IndexFile['views'] = {}, fileViews: IndexFile['fileViews'] = {};
     for (const [name, type] of Object.entries<any>(data.fileTypes ?? {})) if (type.view) views[name] = type.view;
     const drafts: Draft[] = [], kind = (type: string) => kindOf(type, codeStructs);
+    const fileKind = (file: any) => { const type = data.fileTypes?.[file.type]; return kindOfFile(file.type, type && { type: type.type, view: file.view === undefined ? type.view : file.view }); };
 
     for (const [group, blocks] of Object.entries<any>(data.blocks)) for (const [name, block] of Object.entries<any>(blocks)) {
         const parts = Object.entries<any>(block.parts ?? { [name]: block }), scene = block.scene ?? '';
@@ -58,7 +59,7 @@ export function makeIndex(files: Record<string, unknown>, region: string): MadeI
     for (const [group, scenes] of Object.entries<any>(data.files)) for (const [scene, list] of Object.entries<any>(scenes)) for (const [name, file] of Object.entries<any>(list)) {
         if (file.view !== undefined) fileViews[name] = file.view;
         if (file.end <= file.start) { warnings.push(`${name} is empty`); continue; }
-        drafts.push({ level: 'file', name, group, scene, ranges: file.split ? splitRanges(file.start, file.end) : [[file.start, file.end]], kind: kind(file.type), type: file.type });
+        drafts.push({ level: 'file', name, group, scene, ranges: file.split ? splitRanges(file.start, file.end) : [[file.start, file.end]], kind: fileKind(file), type: file.type });
     }
 
     addHeader(drafts, layout);
