@@ -11,6 +11,7 @@ import { esc, regionCard, regionHref, regionPage, romCard, romPage, summary, ver
 import { INDEX_FORMAT, RegionIndex, indexBefore, type IndexFile, type Region, type Row } from './region-index.ts';
 import { inspect, type Problem, type RomInfo } from './rom.ts';
 import { sample } from './sample.ts';
+import { Finder, type Hit } from './search.ts';
 import { HEX, Stage, VARIETY, type Layer } from './stage.ts';
 
 /** The list the ROM check page and other GaiaLabs tools on this origin read too */
@@ -311,7 +312,7 @@ function startPage() { say(''); page.dataset.state = 'start'; start.hidden = fal
 function leaveStart() { if (start.hidden && page.dataset.state === 'open') return; page.dataset.state = 'open'; start.hidden = true; message.textContent = ''; layout(); marks(); }
 
 function show(next: View, bytes: Uint8Array<ArrayBuffer>, to?: string) {
-    view = next; rom = bytes; selected = undefined; notes = undefined; fresh = false;
+    view = next; rom = bytes; finder = new Finder(next.index, next.layout); reading = 'no'; stage.only.clear(); selected = undefined; notes = undefined; fresh = false;
     look?.close(); inside?.close(); inside = look = undefined;
     const { match, info } = next;
     if (!next.bare) look = new Look(() => ({ game: match?.game ?? '', region: match?.region ?? '', stamp, code: next.index.file.code, mapped: !!match, rom: bytes.slice() }), `${SCAN_FORMAT} ${info.sha1} ${stamp}`);
@@ -395,35 +396,52 @@ addEventListener('popstate', () => {
 
 // ---- Search ----
 const search = $<HTMLInputElement>('search'), results = $('results');
-let hits: Region[] = [], active = -1;
-function find(text: string): Region[] {
-    if (!view) return [];
-    const { index, layout } = view, address = /^\$?([0-9a-f]{2}):?([0-9a-f]{4})$/i.exec(text), offset = /^@\$?([0-9a-f]{1,6})$/i.exec(text), list: Region[] = [];
-    const at = offset ? parseInt(offset[1], 16) : address ? romOffset(parseInt(address[1] + address[2], 16), layout) : undefined, there = at === undefined ? undefined : index.at(at);
-    if (there) list.push(there);
-    const words = text.toLowerCase().split(/[\s_]+/).filter(Boolean);
-    if (!words.length) return list;
-    const found = index.regions.map(region => ({ region, name: region.name.toLowerCase() })).filter(({ region, name }) => words.every(w => name.includes(w) || region.scene.toLowerCase().includes(w)));
-    const rank = (name: string) => name === words.join('_') ? 0 : name.startsWith(words[0]) ? 1 : name.includes(words[0]) ? 2 : 3;
-    return [...list, ...found.sort((a, b) => rank(a.name) - rank(b.name) || a.name.length - b.name.length).slice(0, 40).map(f => f.region)];
+const SHOWN = 40;
+let hits: Hit[] = [], active = -1, finder: Finder | undefined, telling: ReturnType<typeof setTimeout> | undefined;
+/** The notes of a whole game are half a megabyte, so they come when somebody searches */
+async function searchNotes(current: View, own: Finder) {
+    const list = new Map<Region, string>(), text = document.createElement('template'), noted = current.index.regions.filter(r => r.hasBlockNote || r.hasPartNote);
+    for (let i = 0; i < noted.length; i++) {
+        const { part, block } = await notesOf(current, noted[i]);
+        text.innerHTML = [part, block].filter(Boolean).join(' '); list.set(noted[i], text.content.textContent!.replace(/\s+/g, ' ').trim());
+        if (i % 500 === 499) await new Promise(r => setTimeout(r));   // typing goes on meanwhile
+    }
+    own.setNotes(list);
 }
-function suggest() {
-    hits = search.value.trim() ? find(search.value.trim()) : []; active = hits.length ? 0 : -1;
-    results.innerHTML = hits.map((r, i) => `<li role="option" id="hit-${i}" aria-selected="${i === active}"><i class="swatch" style="background:${KINDS[r.kind].color}"></i><b>${esc(r.name)}</b><small>${esc(summary(view!, r))}</small></li>`).join('') || '<li class="none">Nothing found. Search for a name, a place, $C3:8000 or @038000.</li>';
-    toggleResults(!!search.value.trim());
+let reading: 'no' | 'busy' | 'done' | 'failed' = 'no';
+function readNotes() {
+    if (!view || !finder || reading === 'busy' || reading === 'done') return;
+    const own = finder; reading = 'busy';
+    // All files at once, one after the other would take long
+    const current = view, first = new Map(current.index.regions.filter(r => r.hasBlockNote || r.hasPartNote).map(r => [r.start >> 16, r]));
+    Promise.all([...first.values()].map(r => notesOf(current, r))).then(() => searchNotes(current, own)).then(() => 'done' as const, () => 'failed' as const).then(state => { if (finder !== own) return; reading = state; if (!results.hidden) suggest(true); });
+}
+function suggest(same = false) {
+    const text = search.value.trim();
+    if (!view || !text) { hits = []; active = -1; return toggleResults(false); }
+    if (text.length > 2) readNotes();
+    const found = finder!.find(text), all = found.hits, before = hits[active]?.region;
+    hits = all.slice(0, SHOWN); active = hits.length ? Math.max(0, same ? hits.findIndex(h => h.region === before) : 0) : -1;
+    const busy = reading === 'busy', count = all.length > SHOWN ? `The first ${SHOWN} of ${all.length.toLocaleString('en')}. One more word makes the list shorter.` : all.length ? `${all.length} found.` : busy ? '' : 'Nothing found. Search for a name, a place, a word in a note, $C3:8000 or @038000.';
+    const about = [found.instead && `Nothing has “${text}”. This is what there is for “${found.instead}”.`, count, busy && 'Still looking in the notes.', reading === 'failed' && 'The notes could not be loaded, so only names were searched.'].filter(Boolean).join(' ');
+    results.setAttribute('aria-busy', String(busy));
+    results.innerHTML = `<li class="none" role="presentation">${esc(about)}</li>${hits.map(({ region: r, note }, i) => `<li role="option" id="hit-${i}" aria-selected="${i === active}"><i class="swatch" style="background:${KINDS[r.kind].color}"></i><b>${esc(r.name)}</b><small>${esc(summary(view!, r))}</small>${note ? `<small>${esc(note)}</small>` : ''}</li>`).join('')}`;
+    toggleResults(true);
+    if (!same) results.scrollTop = 0;
+    clearTimeout(telling); telling = setTimeout(() => { if (!results.hidden) live.textContent = about; }, 700);
 }
 function toggleResults(on: boolean) { results.hidden = !on; search.setAttribute('aria-expanded', String(on)); if (on && active >= 0) search.setAttribute('aria-activedescendant', `hit-${active}`); else search.removeAttribute('aria-activedescendant'); }
-function take(i: number) { if (!hits[i]) return; toggleResults(false); search.blur(); select(hits[i], { move: 'fit' }); focusStage(); }
-search.addEventListener('input', suggest);
+function take(i: number) { if (!hits[i]) return; toggleResults(false); search.blur(); select(hits[i].region, { move: 'fit' }); focusStage(); }
+search.addEventListener('input', () => suggest());
 search.addEventListener('focus', () => { if (search.value.trim()) suggest(); });
 search.addEventListener('blur', () => toggleResults(false));
 search.addEventListener('keydown', e => {
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (!hits.length) return;
         e.preventDefault();
-        results.children[active]?.setAttribute('aria-selected', 'false');
+        document.getElementById(`hit-${active}`)?.setAttribute('aria-selected', 'false');
         active = (active + (e.key === 'ArrowDown' ? 1 : -1) + hits.length) % hits.length;
-        results.children[active].setAttribute('aria-selected', 'true'); results.children[active].scrollIntoView({ block: 'nearest' });
+        const row = $(`hit-${active}`); row.setAttribute('aria-selected', 'true'); row.scrollIntoView({ block: 'nearest' });
         toggleResults(true);
     } else if (e.key === 'Enter') { e.preventDefault(); take(active); } else if (e.key === 'Escape') { toggleResults(false); stage.canvas.focus(); }
 });
@@ -433,8 +451,17 @@ results.addEventListener('click', e => { const li = (e.target as HTMLElement).cl
 // ---- Controls ----
 function legend() {
     const used = new Set(view!.index.totals([[0, view!.info.romSize]], KINDS.length).flatMap((n, kind) => n ? [kind] : []));
-    $('legend').innerHTML = (stage.layer === 'variety' ? VARIETY : KINDS.filter((_, i) => used.has(i))).map(({ color, name }) => `<li><i class="swatch" style="background:${color}"></i>${name}</li>`).join('');
+    $('legend').innerHTML = (stage.layer === 'variety' ? VARIETY : KINDS.filter((_, i) => used.has(i))).map(({ color, name }) => { const kind = KINDS.findIndex(k => k.name === name), text = `<i class="swatch" style="background:${color}"></i>${name}`; return `<li>${stage.layer === 'variety' ? text : `<button type="button" data-kind="${kind}" aria-pressed="${stage.only.has(kind)}">${text}</button>`}</li>`; }).join('');
+    $('legend-help').hidden = stage.layer === 'variety'; $('all').hidden = !stage.only.size || stage.layer === 'variety';
 }
+/** A kind that is pressed stays bright, and what is not pressed goes dark; with none pressed all are bright */
+$('legend').addEventListener('click', e => {
+    const kind = (e.target as HTMLElement).closest('button')?.dataset.kind;
+    if (kind === undefined) return;
+    if (!stage.only.delete(Number(kind))) stage.only.add(Number(kind));
+    stage.repaint(); legend(); $('legend').querySelector<HTMLElement>(`[data-kind="${kind}"]`)?.focus();
+});
+$('all').addEventListener('click', () => { stage.only.clear(); stage.repaint(); legend(); $('legend').querySelector('button')?.focus(); });
 $<HTMLSelectElement>('layer').addEventListener('change', e => { stage.layer = (e.target as HTMLSelectElement).value as Layer; stage.repaint(); legend(); });
 const patterns = $<HTMLInputElement>('patterns');
 patterns.checked = stage.patterns;
