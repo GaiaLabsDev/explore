@@ -12,7 +12,7 @@ import { RegionIndex } from '../src/region-index.ts';
 import { gameFiles, readJson } from './lib/game-files.ts';
 import { makeIndex } from './lib/make-index.ts';
 import { previewPicture } from './lib/preview-picture.ts';
-import { fetchGames } from './sources.ts';
+import { fetchGames, stampOf } from './sources.ts';
 
 const root = join(import.meta.dirname, '..'), dist = join(root, 'dist');
 
@@ -38,7 +38,7 @@ async function bundle(entries: Record<string, string>, dir: string) {
     for (const file of output) if (file.type === 'chunk') console.log(`${file.fileName}: ${packed(file.code)}`);
 }
 
-const games = fetchGames(), stamp = games.commit === 'local folder' ? String(Date.now()) : games.commit.slice(0, 12);
+const games = fetchGames(), stamp = games.commit === 'local folder' ? String(Date.now()) : stampOf(games.commit);
 console.log(`gaia-games: ${games.dir} (${games.commit})`);
 mkdirSync(join(dist, 'spike'), { recursive: true });
 const write = (path: string, value: unknown) => { const text = JSON.stringify(value); writeFileSync(join(dist, path), text); return text; };
