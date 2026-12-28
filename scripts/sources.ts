@@ -8,6 +8,11 @@ const root = join(import.meta.dirname, '..');
 const URL = 'https://github.com/GaiaLabsDev/gaia-games';
 const git = (...args: string[]) => execFileSync('git', ['-c', 'core.longpaths=true', '-c', 'core.autocrlf=false', ...args], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 
+/** The commit `main` of gaia-games is at now */
+export const gamesCommit = () => git('ls-remote', '--exit-code', `${URL}.git`, 'refs/heads/main').split(/\s/)[0];
+/** How a build names the commit it was made from, in maps/index.json */
+export const stampOf = (commit: string) => commit.slice(0, 12);
+
 export function fetchGames(): { dir: string; commit: string } {
     const own = process.env.GAIA_GAMES;
     if (own) return { dir: resolve(root, own), commit: 'local folder' };

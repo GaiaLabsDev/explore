@@ -90,7 +90,7 @@ An LLM must be able to explore the site through a browser connector, such as Cla
 
 ## Publishing
 
-Work goes to `dev`, and a merge to `main` publishes the page through [the workflow](.github/workflows/site.yml). Once, on GitHub: Settings, Pages, set the source to "GitHub Actions". The repository must be called `explore` to be served at `/explore/`. Start the workflow by hand after a merge to `main` in gaia-games, to take over the new maps.
+Work goes to `dev`, and a merge to `main` publishes the page through [the workflow](.github/workflows/site.yml). Once, on GitHub: Settings, Pages, set the source to "GitHub Actions". The repository must be called `explore` to be served at `/explore/`. The workflow also looks every hour whether `main` of gaia-games has changed (`scripts/changed.ts`), and rebuilds the page with the new maps if so; start it by hand to have them at once. GitHub turns the schedule off after 60 days without activity in this repository; the Actions tab turns it on again.
 
 ## License
 
