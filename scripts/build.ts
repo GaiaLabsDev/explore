@@ -1,6 +1,7 @@
 // Builds the page into dist/: npm run build
 // The maps are made from `main` of gaia-games (sources.ts). All addresses are relative, so the result works at any path.
 // Files are overwritten, never removed: publish from a fresh checkout, as the workflow does.
+import { execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { join } from 'node:path';
@@ -83,3 +84,10 @@ for (const file of ['index.html', 'style.css']) cpSync(join(root, 'src', file), 
 cpSync(join(root, 'theme'), join(dist, 'theme'), { recursive: true, filter: file => !file.endsWith('README.md') });
 cpSync(join(root, 'spike/index.html'), join(dist, 'spike/index.html'));
 write('spike/iog-files.json', gameFiles(join(games.dir, 'games/iog'), 'us'));
+// What is deployed. The news of the main site list a version of CHANGELOG.md once the live page says here that it runs it
+{
+    const { name, version } = readJson(join(root, 'package.json'));
+    let sha: string | null = null;
+    try { sha = execFileSync('git', ['-C', root, 'rev-parse', 'HEAD'], { encoding: 'utf-8', stdio: ['ignore', 'pipe', 'ignore'] }).trim(); } catch { /* not a checkout */ }
+    write('version.json', { name, version, sha, builtAt: new Date().toISOString(), includes: { 'GaiaLabsDev/gaia-games': games.commit } });
+}
