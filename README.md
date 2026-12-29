@@ -92,6 +92,15 @@ An LLM must be able to explore the site through a browser connector, such as Cla
 
 Work goes to `dev`, and a merge to `main` publishes the page through [the workflow](.github/workflows/site.yml). Once, on GitHub: Settings, Pages, set the source to "GitHub Actions". The repository must be called `explore` to be served at `/explore/`. The workflow also looks every hour whether `main` of gaia-games has changed (`scripts/changed.ts`), and rebuilds the page with the new maps if so; start it by hand to have them at once. GitHub turns the schedule off after 60 days without activity in this repository; the Actions tab turns it on again.
 
+### A new version
+
+When visitors will notice what a merge to `main` brings:
+
+1. Raise `version` in `package.json`.
+2. Add a section for it at the top of [CHANGELOG.md](CHANGELOG.md), such as `## 0.3.0 (2026-12-30)`, with a line for each thing they notice. `npm run check` fails when the two versions differ.
+
+The build writes `version.json` with the version and the commit. Once the live page has it, the main site lists the version on [What's new](https://gaialabsdev.github.io/news/) and in its feeds, within about an hour. A merge without a new version is no news.
+
 ## License
 
 [GPL-3.0-or-later](LICENSE), like `@gaialabs/core`. The maps and notes come from gaia-games and keep their MIT license. Games belong to their rights holders; no ROMs are provided, and GaiaLabs is not affiliated with them.

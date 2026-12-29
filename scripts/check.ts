@@ -21,6 +21,10 @@ const first = [...new Set([...withImports('main.js'), ...withImports('rom-worker
     + ['AtkinsonNext', 'GaiaLabsCutMono-BoldWide', 'GaiaLabsCutMono-Regular', 'JetBrainsMono'].reduce((sum, f) => sum + statSync(join(dist, `theme/fonts/${f}.woff2`)).size, 0) / 1024;
 if (first > 150) problems.push(`The page has ${first.toFixed(0)} KiB before the map; the limit is 150`);
 
+// A new version needs its text, or the news of the main site cannot show it
+const { version } = JSON.parse(read('version.json')), newest = /^## (\S+) \(\d{4}-\d\d-\d\d\)$/m.exec(readFileSync(join(import.meta.dirname, '../CHANGELOG.md'), 'utf-8').replaceAll('\r', ''))?.[1];
+if (version !== newest) problems.push(`package.json has version ${version}, but the newest one in CHANGELOG.md is ${newest}`);
+
 const { maps } = JSON.parse(read('maps/index.json'));
 let regions = 0, notes = 0;
 for (const { game, region, unfinished } of maps) {
