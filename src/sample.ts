@@ -1,5 +1,5 @@
 // What the page shows before a ROM is chosen: made-up bytes with a valid header, and a made-up map of them.
-import { checksumOf } from './rom.ts';
+import { checksumOf } from '@gaialabs/library';
 import { INDEX_FORMAT, type IndexFile, type Row } from './region-index.ts';
 import { kindIndex, type KindId } from './kinds.ts';
 

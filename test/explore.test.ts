@@ -9,7 +9,7 @@ import { bankSize, romOffset, snesAddress } from '../src/address.ts';
 import { Grid } from '../src/grid.ts';
 import { KINDS, kindOfFile, kindOfPart } from '../src/kinds.ts';
 import { RegionIndex } from '../src/region-index.ts';
-import { crc32, inspect, sha1Slow, varietyOf } from '../src/rom.ts';
+import { crc32, inspect, sha1Slow, varietyOf } from '@gaialabs/library';
 import { sample } from '../src/sample.ts';
 
 test('addresses: HiROM and LoROM, both ways', () => {

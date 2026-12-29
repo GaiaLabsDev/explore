@@ -1,7 +1,7 @@
 // "Your library": a shelf with a book for each opened ROM. It is the first page for a visitor who has some.
 // The back of a book is the map of its ROM. A click pulls it out and turns it to its cover, which opens the ROM at the place that is clicked.
 import { CELL, CELLS, coverSvg, kindOfCell, linesOf, type Covers } from './cover.ts';
-import type { Entry, Kept, Library, Trouble } from './library.ts';
+import type { Entry, Kept, Library, Trouble } from '@gaialabs/library';
 import { hex } from './address.ts';
 import { esc, sizeText } from './panel.ts';
 

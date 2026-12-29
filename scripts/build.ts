@@ -2,42 +2,20 @@
 // The maps are made from `main` of gaia-games (sources.ts). All addresses are relative, so the result works at any path.
 // Files are overwritten, never removed: publish from a fresh checkout, as the workflow does.
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
-import { isBuiltin } from 'node:module';
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gzipSync } from 'node:zlib';
-import { build, type Plugin } from 'rolldown';
+import { bundle as bundleIn, gameFiles, gameFolders, moduleFiles, packed, readJson } from '@gaialabs/library/build';
 import { encodePng } from '@gaialabs/view';
 import { coverCells, type Covers } from '../src/cover.ts';
 import { RegionIndex } from '../src/region-index.ts';
-import { gameFiles, readJson } from './lib/game-files.ts';
 import { makeIndex } from './lib/make-index.ts';
 import { previewPicture } from './lib/preview-picture.ts';
 import { fetchGames, stampOf } from './sources.ts';
 
 const root = join(import.meta.dirname, '..'), dist = join(root, 'dist');
 
-/** @gaialabs/core imports Node modules for its file access. A page never calls that, so the names only need to exist. */
-const nodeStubs: Plugin = {
-    name: 'node-stubs',
-    resolveId: id => isBuiltin(id) ? `\0node:${id.replace(/^node:/, '')}` : undefined,
-    async load(id) {
-        if (!id.startsWith('\0node:')) return;
-        const names = Object.keys(await import(id.slice(1))).filter(n => n !== 'default' && /^[a-zA-Z_$][\w$]*$/.test(n));
-        return `const no = name => () => { throw new Error(name + ' of ${id.slice(1)} does not exist in a browser'); };\n${names.map(n => `const _${n} = no('${n}'); export { _${n} as ${n} };`).join('\n')}`;
-    },
-};
-const packed = (text: string) => `${(gzipSync(text).length / 1024).toFixed(1)} KiB compressed`;
-
-async function bundle(entries: Record<string, string>, dir: string) {
-    const { output } = await build({
-        input: entries, platform: 'browser', plugins: [nodeStubs], cwd: root,
-        // Core tests header conditions with eval(). It works here, but a content security policy would have to allow it.
-        onLog: (level, log, next) => { if (log.code !== 'EVAL') next(level, log); },
-        output: { dir, format: 'esm', entryFileNames: '[name].js', chunkFileNames: '[name].js', minify: true },
-    });
-    for (const file of output) if (file.type === 'chunk') console.log(`${file.fileName}: ${packed(file.code)}`);
-}
+/** The page and its workers, and the code of each game: `bundle` of @gaialabs/library, so that every GaiaLabs tool builds them alike */
+const bundle = (entries: Record<string, string>, dir: string) => bundleIn(entries, dir, { cwd: root });
 
 const games = fetchGames(), stamp = games.commit === 'local folder' ? String(Date.now()) : stampOf(games.commit);
 console.log(`gaia-games: ${games.dir} (${games.commit})`);
@@ -48,12 +26,9 @@ const write = (path: string, value: unknown) => { const text = JSON.stringify(va
 const codes: Record<string, string> = {};
 async function maps() {
     const list = [], covers: Covers = {};
-    for (const id of readdirSync(join(games.dir, 'games'))) {
-        const folder = join(games.dir, 'games', id);
-        if (!existsSync(join(folder, 'game.json'))) continue;
-        const { code, regions } = readJson(join(folder, 'game.json'));
-        if (code) codes[`maps/${id}/code`] = join(folder, code);
-        for (const region of Object.keys(regions)) {
+    for (const { id, folder, regions, code } of gameFolders(join(games.dir, 'games'))) {
+        if (code) codes[`maps/${id}/code`] = code;
+        for (const region of regions) {
             // A map is finished once its ROM rebuilds byte-exact: the metrics report of gaia-games says so (game.json no
             // longer has `unfinished`)
             const report = existsSync(join(games.dir, 'metrics', id, `${region}.json`)) ? readJson(join(games.dir, 'metrics', id, `${region}.json`)) : undefined;
@@ -62,7 +37,7 @@ async function maps() {
             mkdirSync(join(dist, dir, 'notes'), { recursive: true });
             const text = write(`${dir}/index.json`, index);
             // What the look worker gives to core: the map without its notes, which decoding does not need
-            const map = write(`${dir}/module.json`, Object.fromEntries(Object.entries(gameFiles(folder, region)).filter(([path]) => !path.startsWith('notes/'))));
+            const map = write(`${dir}/module.json`, moduleFiles(folder, region));
             for (const [bank, file] of notes) write(`${dir}/notes/${bank}.json`, file);
             covers[`${id}/${region}`] = coverCells(new RegionIndex(index), report?.rom?.size ?? Math.max(...index.rows.map(r => r[3])));
             list.push({ game: id, region, title: index.title, sha1: index.sha1, unfinished: index.unfinished });
@@ -76,7 +51,8 @@ async function maps() {
 
 await maps();
 await Promise.all([
-    bundle({ main: 'src/main.ts', 'rom-worker': 'src/rom-worker.ts', 'copy-worker': 'src/copy-worker.ts', 'look-worker': 'src/look/worker.ts' }, dist),
+    // The two small workers are whole scripts of @gaialabs/library; the page starts them by these names
+    bundle({ main: 'src/main.ts', 'rom-worker': '@gaialabs/library/rom-worker', 'copy-worker': '@gaialabs/library/copy-worker', 'look-worker': 'src/look/worker.ts' }, dist),
     ...Object.entries(codes).map(([name, file]) => bundle({ [name]: file }, dist)),
     bundle({ spike: 'spike/spike.ts', 'core-worker': 'spike/core-worker.ts' }, join(dist, 'spike')),
 ]);

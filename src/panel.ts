@@ -2,7 +2,7 @@
 import { hex, romOffset, snesAddress, snesBank, type Layout } from './address.ts';
 import { KINDS } from './kinds.ts';
 import type { Region, RegionIndex } from './region-index.ts';
-import type { RomInfo } from './rom.ts';
+import type { RomInfo } from '@gaialabs/library';
 
 export const esc = (s: unknown) => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 export const sizeText = (n: number) => n >= 0x40000000 ? `${+(n / 0x40000000).toFixed(1)} GiB` : n >= 0x100000 ? `${+(n / 0x100000).toFixed(2)} MiB` : n >= 10240 ? `${+(n / 1024).toFixed(1)} KiB` : `${n.toLocaleString('en')} ${n === 1 ? 'byte' : 'bytes'}`;

@@ -3,19 +3,16 @@ import { bankSize, hex, romOffset, snesAddress } from './address.ts';
 import { KINDS, kindIndex } from './kinds.ts';
 import type { Covers } from './cover.ts';
 import { ACCEPT, LibraryPage, troubleText } from './library-page.ts';
-import { openLibrary, type Entry } from './library.ts';
-import { forgetScans, Look, SCAN_FORMAT } from './look/client.ts';
+import { forgetRoms, inspect, openLibrary, rememberRom, verifiedRoms, type Entry, type Problem, type RomInfo } from '@gaialabs/library';
+import { forgetScans, Look, scanKey } from './look/client.ts';
 import { LookSection } from './look/section.ts';
 import { Outline } from './outline.ts';
 import { esc, regionCard, regionHref, regionPage, romCard, romPage, summary, verdict, where, type MapEntry, type Notes, type View } from './panel.ts';
 import { INDEX_FORMAT, RegionIndex, indexBefore, type IndexFile, type Region, type Row } from './region-index.ts';
-import { inspect, type Problem, type RomInfo } from './rom.ts';
 import { sample } from './sample.ts';
 import { Finder, type Hit } from './search.ts';
 import { HEX, Stage, VARIETY, type Layer } from './stage.ts';
 
-/** The list the ROM check page and other GaiaLabs tools on this origin read too */
-const VERIFIED = 'gaialabs-verified-roms';
 const PROBLEMS: Record<Problem | 'map', string> = {
     archive: 'This file is an archive. Unpack it first, then open the .sfc or .smc file inside.',
     small: 'This file is too small. A SNES ROM has at least 32 KiB.',
@@ -199,22 +196,12 @@ async function open(file: File, { handle, entry, kept, to }: From = {}) {
     } catch { if (own === turn) say(PROBLEMS.map, true); return; }
     if (own !== turn) return;
     if (match) {
-        remember(match.sha1);
+        rememberRom(match.sha1);
         // Without a place for the list the ROM opens all the same
         await (await shelves).add({ sha1: match.sha1, game: match.game, region: match.region, title: match.title, file: kept ? entry!.file : file.name, size: info.romSize, handle: kept ? entry!.handle : handle }).catch(() => { });
         if (own !== turn) return;
     }
     show({ info, layout: index.layout, fast: index.fast, index: new RegionIndex(index), match, sample: false }, result.rom, to);
-}
-/** The SHA-1s of the verified ROMs, as all GaiaLabs tools on this address keep them */
-function verified(): string[] {
-    try { const old: unknown = JSON.parse(localStorage.getItem(VERIFIED) ?? '[]'); return Array.isArray(old) ? old : []; } catch { return []; }
-}
-function remember(sha1: string) {
-    try {
-        const list = verified();
-        if (!list.includes(sha1)) localStorage.setItem(VERIFIED, JSON.stringify([...list, sha1]));
-    } catch { /* No storage: the ROM opens all the same */ }
 }
 
 // ---- The library ----
@@ -223,12 +210,12 @@ let covers: Promise<Covers> | undefined;
 const library = new LibraryPage($('library'), shelves, {
     covers: () => covers ??= loadMaps().then(({ stamp }) => fetch(`maps/covers.json?v=${stamp}`)).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).catch(e => { covers = undefined; throw e; }),
     async others() {
-        const known = verified(), list = known.length ? (await loadMaps().catch(() => undefined))?.maps ?? [] : [];
+        const known = verifiedRoms(), list = known.length ? (await loadMaps().catch(() => undefined))?.maps ?? [] : [];
         return list.filter(m => known.includes(m.sha1)).map(({ sha1, game, region, title }) => ({ sha1, game, region, title, file: '', size: 0, opened: 0 }));
     },
     open(entry, to) { if (view?.match?.sha1 === entry.sha1 && !view.bare) backToMap(to.split('/').length > 2 ? to : undefined); else reopen(entry, to); },
     forget(sha1) {
-        try { localStorage.setItem(VERIFIED, JSON.stringify(sha1 ? verified().filter(s => s !== sha1) : [])); } catch { /* No storage: nothing is remembered */ }
+        forgetRoms(sha1);
         forgetScans(sha1).catch(() => { /* the same */ });
         drawCard();
     },
@@ -315,7 +302,7 @@ function show(next: View, bytes: Uint8Array<ArrayBuffer>, to?: string) {
     view = next; rom = bytes; finder = new Finder(next.index, next.layout); reading = 'no'; stage.only.clear(); selected = undefined; notes = undefined; fresh = false;
     look?.close(); inside?.close(); inside = look = undefined;
     const { match, info } = next;
-    if (!next.bare) look = new Look(() => ({ game: match?.game ?? '', region: match?.region ?? '', stamp, code: next.index.file.code, mapped: !!match, rom: bytes.slice() }), `${SCAN_FORMAT} ${info.sha1} ${stamp}`);
+    if (!next.bare) look = new Look(() => ({ game: match?.game ?? '', region: match?.region ?? '', stamp, code: next.index.file.code, mapped: !!match, rom: bytes.slice() }), scanKey(info.sha1, stamp));
     page.dataset.state = next.sample ? 'start' : 'open';
     start.hidden = !next.sample;
     const layer: Layer = next.match || next.sample ? 'kind' : 'variety';
