@@ -2,6 +2,11 @@
 
 What visitors of the ROM explorer notice. The main site shows these texts in its news and feeds, so write for someone who does not know this repository.
 
+## 0.2.1 (2026-12-29)
+
+- Your library of ROMs is shared with the other GaiaLabs tools on this site: a ROM that one of them knows opens in all
+- Scenes are read as each game's own map describes them, so a game gets its colors here as soon as its map says how
+
 ## 0.2.0 (2026-12-27)
 
 - Your library: a bookshelf of the ROMs you have opened, so that they open again without looking for the file. Nothing is uploaded

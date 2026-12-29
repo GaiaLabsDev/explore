@@ -1,12 +1,16 @@
-// Reads what an analysis of core found: every text with its place, and the scene tables that say which files belong together.
+// Reads what an analysis of core found: every text with its place, and the scenes, which say which files belong together.
+// What a scene is, the game's own code says (its export `scenes`); `readScenes` of core runs the scripts.
+import { readScenes, SCENES_FORMAT, type GameScenes } from '@gaialabs/core';
 import { dictionaryOf, tokens } from '@gaialabs/view';
-import { runScripts, SETUP_LISTS, setupOf, stepOf, type Scene, type SceneScript } from '../scene/commands.ts';
 import type { Scan, Text } from './types.ts';
 
-/** @param chunks what BlockReader.analyzeAndResolve returns, @param sceneName the name the map has for a scene number */
-export function scan(chunks: any[], sceneName: (id: number) => string | undefined, isShifted?: (display: number | undefined) => boolean): Scan {
-    const texts = new Map<number, Text>(), scripts: SceneScript[] = [], setups: Scene[] = [], lists: Record<string, number[]> = {}, seen = new Set<object>(), words = new Map<object, (code: string) => string | undefined>();
-    for (const chunk of chunks) for (const part of chunk.parts ?? []) if (SETUP_LISTS.includes(part.label)) lists[part.label] = (part.objList ?? []).flatMap((o: any) => o?.object ?? []).map((o: any) => o?.location);
+/**
+ * @param chunks what BlockReader.analyzeAndResolve returns
+ * @param scenes what the game says about its scenes; without it, or in a format that is not read here, there are none
+ * @param sceneName the name the map has for a scene number
+ */
+export function scan(chunks: any[], rom: Uint8Array, scenes: GameScenes | undefined, sceneName: (id: number) => string | undefined): Scan {
+    const texts = new Map<number, Text>(), seen = new Set<object>(), words = new Map<object, (code: string) => string | undefined>();
     const walk = (o: any): void => {
         if (!o || typeof o !== 'object' || seen.has(o) || ArrayBuffer.isView(o)) return;
         seen.add(o);
@@ -16,18 +20,9 @@ export function scan(chunks: any[], sceneName: (id: number) => string | undefine
             return;
         }
         if (Array.isArray(o)) return o.forEach(walk);
-        const setup = setupOf(o, lists);
-        if (setup) return void setups.push(setup);
-        if (Array.isArray(o.parts)) for (const list of o.parts) {
-            const steps = Array.isArray(list) ? list.map(stepOf).filter(s => s !== undefined) : [];
-            if (!steps.length) continue;
-            // One number, or in Soul Blazer the area and the scene
-            const ids: number[] = o.parts.filter((p: any) => typeof p?.value === 'number').map((p: any) => p.value);
-            const number = `Scene ${(ids.length ? ids : [scripts.length]).map(n => `$${n.toString(16).toUpperCase().padStart(2, '0')}`).join(' / ')}`, name = ids.length === 1 ? sceneName(ids[0]) : undefined;
-            scripts.push({ at: o.location ?? list[0].location, name: name ? `${number}, ${name}` : number, steps });
-        }
         walk(o.object); walk(o.objList); walk(o.parts); walk(o.operands);
     };
     for (const chunk of chunks) for (const part of chunk.parts ?? []) walk(part.objList);
-    return { texts: [...texts.values()].sort((a, b) => a.at - b.at), scenes: [...runScripts(scripts, isShifted), ...setups] };
+    const read = scenes?.format === SCENES_FORMAT;
+    return { texts: [...texts.values()].sort((a, b) => a.at - b.at), scenes: read ? readScenes(chunks, scenes, sceneName, rom) : [], ...(read && scenes.metatile ? { metatile: scenes.metatile } : {}) };
 }

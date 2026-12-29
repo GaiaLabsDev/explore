@@ -4,7 +4,7 @@ import type { Music, Scan, Sound, Source } from './types.ts';
 export { forgetScans } from '@gaialabs/library';
 
 /** Raise it when a scan holds something else than before, so that stored ones are made again */
-export const SCAN_FORMAT = 3;
+export const SCAN_FORMAT = 4;
 /** The key of a scan in the store that all GaiaLabs tools share: whose it is, its format, the ROM and the version of the map */
 export const scanKey = (sha1: string, stamp: string) => `explore ${SCAN_FORMAT} ${sha1} ${stamp}`;
 

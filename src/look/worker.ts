@@ -3,15 +3,8 @@
 import * as core from '@gaialabs/core';
 import { serve, type Desk, type Game } from '@gaialabs/library/worker';
 import { findSetup, Player, RATE, readStream, type Setup } from '../music/player.ts';
-import { displayTable, framesOf, shiftedIn } from '../scene/commands.ts';
 import { scan } from './scan.ts';
 import type { Music, Scan, Sound, Source } from './types.ts';
-
-/** Where the map puts the display records of the scenes, if it names them */
-function shifted({ id, root }: Game, rom: Uint8Array) {
-    const name = displayTable(id), at = name && root.blocks.flatMap(b => b.name === name ? b.parts : b.parts.filter(p => p.name === name))[0]?.start;
-    return at ? shiftedIn(rom, at) : undefined;
-}
 
 /** BRR samples are blocks of 9 bytes; only the last one has the end mark */
 export function brrOf(bytes: Uint8Array): Uint8Array | undefined {
@@ -43,9 +36,7 @@ function play({ rom, bytesOf }: Desk, game: Game, file: string): NonNullable<typ
 }
 
 serve({
-    // Until the games say it themselves (M2 of the plan for the tools), the explorer knows the sprite frames of the Quintet games
-    view: (game, file) => framesOf(game.id, file.type, file.name),
-    scan: (found): Scan => found ? scan(found.chunks, id => { const s = found.game.root.scenes?.[id]; return s?.description || s?.name?.replaceAll('_', ' '); }, shifted(found.game, found.rom)) : { texts: [], scenes: [] },
+    scan: (found): Scan => found ? scan(found.chunks, found.rom, found.game.scenes, id => { const s = found.game.root.scenes?.[id]; return s?.description || s?.name?.replaceAll('_', ' '); }) : { texts: [], scenes: [] },
     jobs: {
         async playable(_: unknown, desk): Promise<boolean> { return !!await desk.game && !!program(desk.rom); },
         /** The next stretch of a song; it starts over when `from` is 0 */

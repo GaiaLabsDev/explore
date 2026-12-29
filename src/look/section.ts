@@ -1,12 +1,13 @@
 // "Look inside" in the details panel: the pixels, colors, maps, texts, sounds and bytes of a region.
 // Whatever a canvas shows is also there as text or as a control with a name, for screen readers and for programs that read the page.
-import { Board, cellOf, greys, paintNumbers, paintTiles, partsOf, seasoned, tileRows, toFloats, waveform, type Colors, type Picture, type Seasoning, type TilePalette, type Token } from '@gaialabs/view';
+import { Board, cellOf, greys, paintNumbers, paintTiles, seasoned, tileRows, toFloats, waveform, type Colors, type Picture, type Seasoning, type TilePalette, type Token } from '@gaialabs/view';
 import { hex, snesAddress } from '../address.ts';
 import { KINDS } from '../kinds.ts';
 import { esc, regionHref, sizeText, type View as MapView } from '../panel.ts';
 import type { Region } from '../region-index.ts';
 import { Song } from '../music/output.ts';
-import { framesOf, scenesOf, type Scene } from '../scene/commands.ts';
+import type { Metatile, Scene } from '@gaialabs/core';
+import { scenesWith } from './scenes.ts';
 import type { Look } from './client.ts';
 import type { Decoded, IndexedImageView, PaletteView, Scan, Source, SpritesView, Text, TilemapView, ViewSpec } from './types.ts';
 
@@ -21,7 +22,7 @@ const select = (name: string, options: string) => `<select data-look="${name}">$
 /** The view that the map gives a region, if any */
 export function specOf({ index: { file }, match }: MapView, region: Region): ViewSpec | undefined {
     if (region.level !== 'file') return;
-    return (Object.hasOwn(file.fileViews, region.name) ? file.fileViews[region.name] : file.views[region.type]) || match && framesOf(match.game, region.type, region.name) || undefined;
+    return (Object.hasOwn(file.fileViews, region.name) ? file.fileViews[region.name] : file.views[region.type]) || undefined;
 }
 
 export class LookSection {
@@ -30,7 +31,7 @@ export class LookSection {
     readonly #map: MapView; readonly #look: Look; readonly #rom: Uint8Array;
     readonly #spec?: ViewSpec;
     #raw = false; #zoom = 3; #decoded?: Decoded; #choice = ''; #row = 'auto'; #scale = 1; #hexShown = 0; #turn = 0;
-    #scenes: Scene[] = []; #board?: Board; #seasonings: Seasoning[] = []; readonly #files = new Map<number, Decoded>(); #audio?: { context: AudioContext; node: AudioBufferSourceNode }; #song?: Song; #clock?: ReturnType<typeof setInterval>;
+    #scenes: Scene[] = []; #metatile?: Metatile; #board?: Board; #seasonings: Seasoning[] = []; readonly #files = new Map<number, Decoded>(); #audio?: { context: AudioContext; node: AudioBufferSourceNode }; #song?: Song; #clock?: ReturnType<typeof setInterval>;
 
     constructor(map: MapView, region: Region, look: Look, rom: Uint8Array) {
         this.#map = map; this.region = region; this.#look = look; this.#rom = rom; this.#spec = specOf(map, region);
@@ -76,9 +77,10 @@ ${tiles ? `<p data-part="offer"><button type="button" class="gl-button quiet sma
             this.#paint();   // at once in grey, or with the palette of the same place
             this.#inspect(0);
             if (!this.#map.match || this.#raw && this.region.level !== 'file') return;
-            const { scenes } = await this.#look.scan();
+            const { scenes, metatile } = await this.#look.scan();
             if (own !== this.#turn || this.#scenes.length) return;
-            this.#scenes = scenesOf(scenes, this.region.start);
+            this.#metatile = metatile;
+            this.#scenes = scenesWith(scenes, this.region.start);
             if (!this.#scenes.length) return;
             // A scene table says nothing about the rows of text and other tiles with few colors: they stay readable in grey
             if (!this.#picked() && (view.format === 'tilemap' || view.bpp === 4)) this.#choice = view.format === 'tilemap' ? 'scene:0' : 'all';
@@ -94,7 +96,7 @@ ${tiles ? `<p data-part="offer"><button type="button" class="gl-button quiet sma
     async #showSprites(view: SpritesView, own: number) {
         const part = this.#part('view'), what = `${plural(view.drawings.length, 'figure')} in ${plural(view.animations.length, 'animation')}`;
         this.#busy(part, `${what}. Looking for a scene that shows them`);
-        this.#scenes = scenesOf((await this.#look.scan()).scenes, this.region.start);
+        this.#scenes = scenesWith((await this.#look.scan()).scenes, this.region.start);
         if (own !== this.#turn) return;
         if (!this.#scenes.length) return this.#ready(part, `<h3>Figures</h3><p class="fine">${what}. The map does not say which tiles and colors belong to them.</p>`);
         // Some sprite setups load no tiles or colors, as another one did it before them
@@ -168,7 +170,7 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
     async #boardOf(scene: Scene, maps: boolean): Promise<Board> {
         const files = new Set(scene.loads.filter(l => maps || l.kind !== 'map').map(l => l.file));
         await Promise.all([...files].map(async at => { const file = this.#files.has(at) ? undefined : this.#fileAt(at); if (file && specOf(this.#map, file)) await this.#look.decode({ file: file.name }).then(d => this.#files.set(at, d), () => { /* the scene is shown without it */ }); }));
-        return new Board(scene, this.#files);
+        return new Board(scene, this.#files, this.#metatile);
     }
     async #paint() {
         const view = this.#decoded?.view, own = this.#turn;
@@ -253,7 +255,7 @@ ${image ? '' : `<details data-numbers><summary>All ${plural(view.count, 'cell')}
             const { at, size, rows } = tileRows(view, decoded.bytes, n, this.#planar());
             out.innerHTML = `<p>Tile ${n} ($${hex(n, 2)}), ${size} bytes at ${place(at)}</p><div class="scroll"><table><caption class="fine">Each pixel is the number of a color in its palette row${rows[0].planes.length ? '. Bit 0 of that number comes from plane 0, bit 1 from plane 1, and so on' : ''}.</caption><tr><th scope="col">Pixels</th>${rows[0].planes.map((_, p) => `<th scope="col">Plane ${p}</th>`).join('')}</tr>${rows.map(r => `<tr><td><code>${r.pixels.map(p => hex(p, view.bpp > 4 ? 2 : 1)).join(' ')}</code></td>${r.planes.map(b => `<td><code>${hex(b, 2)}</code></td>`).join('')}</tr>`).join('')}</table></div>`;
         } else {
-            const c = cellOf(view, n), known = this.#isBlocks() && this.#scenes.length > 0, { tile, solid } = known ? partsOf(c) : { tile: c.tile, solid: false }, extra = [view.palettes && `palette row ${c.palette}`, view.flags && c.flags & 1 && 'flipped sideways', view.flags && c.flags & 2 && 'upside down', view.flags && c.flags & 4 && 'in front', solid && 'solid'].filter(Boolean);
+            const c = cellOf(view, n), split = this.#isBlocks() && this.#scenes.length > 0 ? this.#metatile : undefined, tile = split ? c.tile & split.tile : c.tile, marks = (split?.marks ?? []).filter(m => c.tile & m.mask).map(m => m.name), extra = [view.palettes && `palette row ${c.palette}`, view.flags && c.flags & 1 && 'flipped sideways', view.flags && c.flags & 2 && 'upside down', view.flags && c.flags & 4 && 'in front', ...marks].filter(Boolean);
             const block = this.#isBlocks() ? `, part of metatile $${hex((Math.floor(n / view.width / 2) * view.width + (n % view.width & ~1)) / 2, 2)}` : '';
             out.innerHTML = `<p>Column ${n % view.width}, row ${Math.floor(n / view.width)}${block}: ${view.cell.width > 8 ? 'metatile' : 'tile'} $${hex(tile, 2)}${extra.length ? `, ${extra.join(', ')}` : ''}</p>`;
         }
