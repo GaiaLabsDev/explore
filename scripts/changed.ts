@@ -4,7 +4,7 @@ import { appendFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { gamesCommit, stampOf } from './sources.ts';
 
-const LIVE = 'https://gaialabsdev.github.io/explore/maps/index.json';
+const LIVE = 'https://gaia.studio/explore/maps/index.json';
 
 /** Why the page must be built again, or undefined when it is up to date
  * @param live `stamp` of the published maps/index.json, undefined when it could not be read */
